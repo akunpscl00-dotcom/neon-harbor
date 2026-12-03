@@ -23,6 +23,78 @@ export class Hud {
 
   show(on) {
     this.root.classList.toggle('hidden', !on);
+    this.modeChanged(this.game.mode);
+  }
+
+  /** The online buttons float above the touch layer, so they're shown only while actually playing. */
+  modeChanged(mode) {
+    const playing = !this.root.classList.contains('hidden') && (mode === 'play' || mode === 'dead');
+    $('online-ui').classList.toggle('hidden', !playing);
+  }
+
+  berlian(online) {
+    $('ui-berlian-n').textContent = online.berlian.toLocaleString('id-ID');
+    this.online(online);
+  }
+
+  online(online) {
+    const el = $('ui-online');
+    const n = online.remotes.size + 1;
+    el.textContent = online.connected ? `Online · ${n} pemain` : online.available ? 'Server ada · belum online' : 'Offline (main sendiri)';
+    el.classList.toggle('on', online.connected);
+    $('ui-chat').classList.toggle('hidden', !online.connected);
+  }
+
+  chat(from, text, mine = false) {
+    const el = document.createElement('div');
+    if (from) {
+      el.className = mine ? 'me' : '';
+      const b = document.createElement('b');
+      b.textContent = `${from}: `;
+      el.append(b, document.createTextNode(text));
+    } else {
+      el.className = 'sys';
+      el.textContent = text;
+    }
+    const log = $('chat-log');
+    log.appendChild(el);
+    while (log.children.length > 6) log.firstChild.remove();
+    setTimeout(() => el.remove(), 20000);
+  }
+
+  openChat() {
+    const g = this.game;
+    const input = $('chat-input');
+    g.setMode('shop'); // freeze our own controls while typing; the room keeps moving
+    $('online-ui').classList.remove('hidden');
+    input.classList.remove('hidden');
+    input.value = '';
+    input.focus();
+  }
+
+  closeChat(send) {
+    const g = this.game;
+    const input = $('chat-input');
+    if (send) g.online.sendChat(input.value);
+    input.blur();
+    input.classList.add('hidden');
+    g.setMode('play');
+  }
+
+  bindOnline() {
+    const g = this.game;
+    const input = $('chat-input');
+    input.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') this.closeChat(true);
+      else if (e.key === 'Escape') this.closeChat(false);
+    });
+    input.addEventListener('keyup', (e) => e.stopPropagation());
+    const tap = (id, fn) => $(id).addEventListener('click', (e) => { e.stopPropagation(); fn(); });
+    tap('ui-berlian', () => g.mode === 'play' && g.menu.openShop('topup'));
+    tap('ui-toko', () => g.mode === 'play' && g.menu.openShop('premium'));
+    tap('ui-chat', () => { if (g.mode === 'play') this.openChat(); else if (!$('chat-input').classList.contains('hidden')) this.closeChat(true); });
+    for (const id of ['ui-berlian', 'ui-toko', 'ui-chat', 'chat-input']) $(id).addEventListener('pointerdown', (e) => e.stopPropagation());
   }
 
   setObjective(title, text) {

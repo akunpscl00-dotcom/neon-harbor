@@ -6,6 +6,7 @@ import { getBlock, sidewalkPoint } from './city.js';
 import { wasPressed } from './input.js';
 import { play } from './audio.js';
 import { makeRng } from './random.js';
+import { HOUSES } from './catalog.js';
 
 export const PLACES = {
   safehouse: { name: 'Bayview Apartments', x: blockCenter(2), z: blockCenter(7) - 30.2, color: '#3fd6c6', icon: 'H', foot: true },
@@ -52,6 +53,32 @@ export class Places {
     this.cash = [];
     this.near = null;
     this.buildTokens();
+    // houses for sale: a gold ring at each front door, teal once it's yours
+    this.houses = HOUSES.map((h) => {
+      const pt = sidewalkPoint(getBlock(h.bx, h.bz), h.t);
+      return { ...h, x: pt.x, z: pt.z, marker: makeMarker(game.scene, pt.x, pt.z, '#ffc857', 1.6) };
+    });
+    this.rentTimer = 0;
+  }
+
+  /** Recolour house markers after buying or loading. */
+  refreshHouses() {
+    for (const h of this.houses) {
+      const own = this.game.houses.has(h.id);
+      h.marker.gem.material.color.set(own ? '#3fd6c6' : '#ffc857');
+      h.marker.gem.material.emissive.set(own ? '#3fd6c6' : '#ffc857');
+      h.marker.ring.material.color.set(own ? '#3fd6c6' : '#ffc857');
+    }
+  }
+
+  /** Nearest house the player owns, or null. */
+  nearestOwnedHouse(x, z) {
+    let best = null;
+    for (const h of this.houses) {
+      if (!this.game.houses.has(h.id)) continue;
+      if (!best || Math.hypot(h.x - x, h.z - z) < Math.hypot(best.x - x, best.z - z)) best = h;
+    }
+    return best;
   }
 
   buildTokens() {
@@ -98,7 +125,7 @@ export class Places {
   update(dt, time) {
     const g = this.game;
     const p = g.player;
-    for (const m of Object.values(this.markers)) {
+    for (const m of [...Object.values(this.markers), ...this.houses.map((h) => h.marker)]) {
       m.gem.rotation.y = time * 2;
       m.gem.position.y = 2.6 + Math.sin(time * 3) * 0.2;
       m.ring.material.opacity = 0.35 + Math.sin(time * 4) * 0.1;
@@ -133,6 +160,17 @@ export class Places {
       if (place.car && !p.vehicle) continue;
       this.near = id;
     }
+    if (!p.vehicle) for (const h of this.houses) if (Math.hypot(h.x - p.x, h.z - p.z) < 2.1) this.near = `house:${h.id}`;
+    // rent from owned houses, paid every minute of play
+    if (g.mode === 'play' && g.houses.size) {
+      this.rentTimer += dt;
+      if (this.rentTimer >= 60) {
+        this.rentTimer = 0;
+        const rent = this.houses.filter((h) => g.houses.has(h.id)).reduce((a, h) => a + h.rent, 0);
+        g.addMoney(rent);
+        g.hud.feed(`Uang sewa rumah +$${rent}`);
+      }
+    }
     this.prompt();
     if (this.near && wasPressed('KeyE')) this.use(this.near);
   }
@@ -146,6 +184,11 @@ export class Places {
     const g = this.game;
     if (!this.near) return;
     const v = g.player.vehicle;
+    if (this.near.startsWith('house:')) {
+      const h = this.houses.find((x) => `house:${x.id}` === this.near);
+      g.hud.setPrompt(g.houses.has(h.id) ? `<kbd>E</kbd> Masuk ${h.name} (simpan game)` : `<kbd>E</kbd> Lihat rumah dijual: ${h.name}`);
+      return;
+    }
     const text = {
       safehouse: '<kbd>E</kbd> Save game at Bayview Apartments',
       shop: '<kbd>E</kbd> Browse Lockbox Arms',
@@ -162,6 +205,10 @@ export class Places {
   use(id) {
     const g = this.game;
     const p = g.player;
+    if (id.startsWith('house:')) {
+      g.menu.openHouse(id.slice(6));
+      return;
+    }
     if (id === 'safehouse') {
       g.saveGame();
       g.hud.big('GAME SAVED', 'Bayview Apartments');

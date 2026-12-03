@@ -1,0 +1,16 @@
+# Render.com blueprint (free web service). Secrets are set in the Render dashboard, never here.
+services:
+  - type: web
+    name: neon-harbor
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: MIDTRANS_IS_PRODUCTION
+        value: "false"
+      - key: MIDTRANS_SERVER_KEY
+        sync: false   # paste the key in the dashboard; leave empty until Midtrans is ready

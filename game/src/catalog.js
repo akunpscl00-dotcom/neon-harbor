@@ -1,0 +1,33 @@
+// Shop catalogue shared by the game and the online server (the server is the source of truth for
+// anything bought with Berlian). Prices are DRAFT values, to be decided by the owner before launch.
+
+/** Top up packages: real money (Rupiah) in, Berlian (premium currency) out. */
+export const TOPUP_PACKAGES = [
+  { id: 'b100', berlian: 100, price: 10000, label: '100 Berlian' },
+  { id: 'b550', berlian: 550, price: 50000, label: '550 Berlian', note: 'Bonus 10%' },
+  { id: 'b1200', berlian: 1200, price: 100000, label: '1.200 Berlian', note: 'Bonus 20%' },
+];
+
+/**
+ * Houses the player can own. bx/bz/t pick a sidewalk spot (block indices + position along the kerb).
+ * cash = price in in-game dollars, berlian = price in Berlian, rent = $ earned per minute of play.
+ */
+export const HOUSES = [
+  { id: 'kontrakan', name: 'Kontrakan Gang Pelabuhan', bx: 1, bz: 4, t: 0.18, cash: 5000, berlian: 120, rent: 40 },
+  { id: 'rumah', name: 'Rumah Bayview Hill', bx: 3, bz: 6, t: 0.62, cash: 20000, berlian: 400, rent: 150 },
+  { id: 'ruko', name: 'Ruko Pasar Senja', bx: 5, bz: 2, t: 0.4, cash: 45000, berlian: 750, rent: 320 },
+  { id: 'villa', name: 'Villa Sundial Heights', bx: 4, bz: 5, t: 0.85, cash: 80000, berlian: 1200, rent: 600 },
+];
+
+/** Things bought with Berlian. permanent items are re-applied every time the player logs in. */
+export const PREMIUM_ITEMS = [
+  { id: 'paket_senjata', name: 'Paket Senjata Lengkap', desc: 'P9 + Rattler SMG + Breaker 12, permanen', berlian: 150, permanent: true, weapons: ['pistol', 'smg', 'shotgun'] },
+  { id: 'armor', name: 'Rompi Anti Peluru', desc: 'Armor langsung penuh', berlian: 20, armor: 100 },
+  { id: 'peluru', name: 'Kotak Peluru Besar', desc: '+120 peluru semua senjata', berlian: 30, ammoAll: 120 },
+  { id: 'cash5k', name: 'Koper Uang $5.000', desc: 'Tukar Berlian jadi uang game', berlian: 50, cash: 5000 },
+];
+
+export const findHouse = (id) => HOUSES.find((h) => h.id === id);
+export const findPremium = (id) => PREMIUM_ITEMS.find((i) => i.id === id);
+export const findPackage = (id) => TOPUP_PACKAGES.find((p) => p.id === id);
+export const rupiah = (n) => `Rp${Math.round(n).toLocaleString('id-ID')}`;

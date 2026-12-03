@@ -21,6 +21,8 @@ import { TouchControls } from './touch.js';
 import { initAudio, play, setEngine, setSiren, setRadioEnabled, volume, setVolumes } from './audio.js';
 import { readSave, writeSave, readSettings } from './save.js';
 import { stageShot } from './shots.js';
+import { Online } from './net.js';
+import { findPremium } from './catalog.js';
 
 const freshStats = () => ({ missions: 0, carsStolen: 0, carsSold: 0, distance: 0, kills: 0, maxHeat: 0, deaths: 0, busts: 0, playTime: 0 });
 
@@ -43,11 +45,14 @@ class Game {
     this.peds = new Pedestrians(this.scene);
     this.police = new Police(this);
     this.combat = new Combat(this);
+    this.houses = new Set();
     this.player = new Player(this, PLACES.safehouse.x, PLACES.safehouse.z + 2);
     this.places = new Places(this);
     this.missions = new Missions(this);
     this.hud = new Hud(this);
     this.menu = new Menu(this);
+    this.online = new Online(this);
+    this.hud.bindOnline();
     this.money = 0;
     this.clock = CLOCK.start;
     this.time = 0;
@@ -92,10 +97,13 @@ class Game {
       else if (this.mode === 'pause') this.resume();
       else if (this.mode === 'shop') this.menu.closeShop();
     }
+    if ((e.code === 'KeyT' || e.code === 'Enter') && this.mode === 'play' && this.online.connected) { e.preventDefault(); this.hud.openChat(); }
+    if (e.code === 'KeyB' && this.mode === 'play') this.menu.openShop('premium');
   }
 
   setMode(mode) {
     this.mode = mode;
+    this.hud.modeChanged(mode);
     if (mode === 'play') { if (!this.touch.enabled) lockPointer(); } else unlockPointer();
     setRadioEnabled(mode === 'play' && !!this.player.vehicle);
   }
@@ -193,6 +201,8 @@ class Game {
     p.armor = 0;
     p.body.health = 100;
     this.places.setTokensTaken([]);
+    this.houses = new Set();
+    this.applyOnlineProfile();
     this.placePlayer(PLACES.safehouse.x, PLACES.safehouse.z - 1.5, Math.PI);
     // a car waiting at the curb outside Bayview
     const car = new Vehicle(this.scene, 'vela', '#3fd6c6', roadCenter(2) + 6.3, blockCenter(6) + 22, Math.PI);
@@ -216,6 +226,8 @@ class Game {
     p.armor = save.player.armor;
     p.body.health = save.player.health;
     this.places.setTokensTaken(save.tokens);
+    this.houses = new Set(save.houses || []);
+    this.applyOnlineProfile();
     this.missions.next = save.next;
     this.placePlayer(save.player.x, save.player.z, 0);
     this.missions.refreshStartMarker();
@@ -223,7 +235,28 @@ class Game {
     this.hud.big('WELCOME BACK', 'Port Halcyon');
   }
 
+  /** Bring in what the online account owns: houses and permanent Berlian items. */
+  applyOnlineProfile() {
+    const prof = this.online && this.online.profile;
+    if (prof) {
+      for (const h of prof.houses) this.houses.add(h);
+      for (const id of prof.permanent) this.applyItem(findPremium(id), true);
+    }
+    this.places.refreshHouses();
+  }
+
+  /** Give the player what a shop item contains. quiet = re-applying an item already owned. */
+  applyItem(item, quiet = false) {
+    if (!item) return;
+    const p = this.player;
+    for (const w of item.weapons || []) if (!p.owned.has(w)) p.giveWeapon(w, 60);
+    if (item.armor) p.armor = 100;
+    if (item.ammoAll) for (const w of Object.keys(p.ammo)) if (Number.isFinite(p.ammo[w]) && p.owned.has(w)) p.ammo[w] += item.ammoAll;
+    if (item.cash && !quiet) this.addMoney(item.cash);
+  }
+
   saveGame(auto = false) {
+    this.online.syncCash();
     const ok = writeSave(this);
     this.hud.feed(ok ? (auto ? 'Autosaved' : 'Game saved') : 'Could not save in this browser');
   }
@@ -269,10 +302,13 @@ class Game {
     if (busted) {
       p.owned = new Set(['fists']);
       p.selectWeapon('fists');
+      this.applyOnlineProfile(); // weapons bought with Berlian are permanent
     }
     p.body.health = 100;
-    const at = busted ? LANDMARKS.precinct : LANDMARKS.hospital;
+    const home = this.places.nearestOwnedHouse(p.x, p.z);
+    const at = home ?? (busted ? LANDMARKS.precinct : LANDMARKS.hospital);
     this.placePlayer(at.x, at.z, 0);
+    if (home) this.hud.feed(`Bangun di ${home.name}`);
     this.clock = (this.clock + 6) % 24;
     this.mode = 'play';
     this.hud.feed(`${busted ? 'Bail' : 'Hospital bill'}: $${fee}`);
@@ -292,6 +328,7 @@ class Game {
   step(dt) {
     this.touch.update();
     this.time += dt;
+    this.online.update(dt);
     if (this.mode === 'title') { this.stepTitle(dt); return; }
     if (this.mode === 'pause' || this.mode === 'shop') return;
     const p = this.player;

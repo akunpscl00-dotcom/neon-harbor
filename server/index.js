@@ -1,0 +1,406 @@
+// Neon Harbor online server: serves the game, keeps guest accounts (cash, Berlian, houses),
+// sells Berlian through Midtrans Snap, and runs WebSocket rooms so players see each other.
+//
+// Environment:
+//   PORT                      port to listen on (default 8080)
+//   DATA_DIR                  where db.json lives (default ./data). Free hosts may wipe it on redeploy.
+//   MIDTRANS_SERVER_KEY       Midtrans server key. Never commit it. Unset = top up runs in "Mode Demo".
+//   MIDTRANS_IS_PRODUCTION    "true" for real money. Default false (Sandbox).
+//   MIDTRANS_STATUS_CHECK     "0" to skip the extra status-API confirmation (testing only).
+//   TOPUP_DEMO                "1" allows Mode Demo even when NODE_ENV=production (never do this live).
+//   MIDTRANS_SNAP_URL / MIDTRANS_API_URL  override Midtrans endpoints (tests use a local mock).
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { WebSocketServer } from 'ws';
+import { HOUSES, PREMIUM_ITEMS, TOPUP_PACKAGES, findHouse, findPremium, findPackage } from '../game/src/catalog.js';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const GAME_DIR = path.resolve(HERE, '../game');
+const PORT = Number(process.env.PORT || 8080);
+const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(HERE, 'data'));
+const DB_FILE = path.join(DATA_DIR, 'db.json');
+const SERVER_KEY = process.env.MIDTRANS_SERVER_KEY || '';
+const IS_PRODUCTION = process.env.MIDTRANS_IS_PRODUCTION === 'true';
+const STATUS_CHECK = process.env.MIDTRANS_STATUS_CHECK !== '0';
+const DEMO_ALLOWED = !SERVER_KEY && (process.env.NODE_ENV !== 'production' || process.env.TOPUP_DEMO === '1');
+const SNAP_URL = process.env.MIDTRANS_SNAP_URL || (IS_PRODUCTION ? 'https://app.midtrans.com/snap/v1/transactions' : 'https://app.sandbox.midtrans.com/snap/v1/transactions');
+const API_URL = process.env.MIDTRANS_API_URL || (IS_PRODUCTION ? 'https://api.midtrans.com' : 'https://api.sandbox.midtrans.com');
+const ROOM_SIZE = 20;
+const TICK_MS = 100;
+
+// ---------------------------------------------------------------- storage
+fs.mkdirSync(DATA_DIR, { recursive: true });
+let db = { players: {}, orders: {} };
+try { db = { players: {}, orders: {}, ...JSON.parse(fs.readFileSync(DB_FILE, 'utf8')) }; } catch { /* fresh */ }
+let saveTimer = null;
+function persist(now = false) {
+  const write = () => {
+    saveTimer = null;
+    const tmp = `${DB_FILE}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(db));
+    fs.renameSync(tmp, DB_FILE);
+  };
+  if (now) { clearTimeout(saveTimer); write(); return; }
+  if (!saveTimer) saveTimer = setTimeout(write, 500);
+}
+const hashToken = (t) => crypto.createHash('sha256').update(t).digest('hex');
+const byTokenHash = new Map(Object.values(db.players).map((p) => [p.tokenHash, p.id]));
+
+function cleanName(raw) {
+  const s = String(raw ?? '').replace(/[^\p{L}\p{N} _.-]/gu, '').trim().slice(0, 16);
+  return s || `Pemain${Math.floor(1000 + Math.random() * 9000)}`;
+}
+
+function publicProfile(p) {
+  return { id: p.id, name: p.name, cash: p.cash, berlian: p.berlian, houses: p.houses, permanent: p.permanent };
+}
+
+// ---------------------------------------------------------------- http helpers
+function send(res, status, body, headers = {}) {
+  const data = typeof body === 'string' ? body : JSON.stringify(body);
+  res.writeHead(status, {
+    'content-type': typeof body === 'string' ? 'text/plain; charset=utf-8' : 'application/json',
+    'access-control-allow-origin': '*',
+    'access-control-allow-headers': 'content-type, authorization',
+    'access-control-allow-methods': 'GET, POST, OPTIONS',
+    ...headers,
+  });
+  res.end(data);
+}
+
+function readJson(req, limit = 32 * 1024) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > limit) { reject(new Error('too large')); req.destroy(); return; }
+      chunks.push(c);
+    });
+    req.on('end', () => {
+      try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}); } catch { reject(new Error('bad json')); }
+    });
+    req.on('error', reject);
+  });
+}
+
+function auth(req) {
+  const m = /^Bearer (\w{20,})$/.exec(req.headers.authorization || '');
+  if (!m) return null;
+  const id = byTokenHash.get(hashToken(m[1]));
+  return id ? db.players[id] : null;
+}
+
+// tiny per-IP limiter for account creation and top up attempts
+const hits = new Map();
+function limited(key, max, windowMs) {
+  const now = Date.now();
+  const list = (hits.get(key) || []).filter((t) => now - t < windowMs);
+  list.push(now);
+  hits.set(key, list);
+  return list.length > max;
+}
+const ipOf = (req) => (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress;
+
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
+function serveStatic(req, res, urlPath) {
+  let rel = decodeURIComponent(urlPath);
+  if (rel.endsWith('/')) rel += 'index.html';
+  const file = path.resolve(GAME_DIR, `.${rel}`);
+  if (!file.startsWith(GAME_DIR + path.sep)) { send(res, 403, 'forbidden'); return; }
+  fs.stat(file, (err, st) => {
+    if (err || !st.isFile()) { send(res, 404, 'not found'); return; }
+    res.writeHead(200, { 'content-type': MIME[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-cache' });
+    fs.createReadStream(file).pipe(res);
+  });
+}
+
+// ---------------------------------------------------------------- top up / Midtrans
+const midtransAuth = () => `Basic ${Buffer.from(`${SERVER_KEY}:`).toString('base64')}`;
+
+function creditOrder(order, how) {
+  if (order.status === 'paid') return false; // idempotent: never credit twice
+  const p = db.players[order.playerId];
+  if (!p) return false;
+  order.status = 'paid';
+  order.paidAt = new Date().toISOString();
+  order.via = how;
+  p.berlian += order.berlian;
+  persist(true);
+  notifyPlayer(p.id, { t: 'wallet', profile: publicProfile(p), note: `+${order.berlian} Berlian masuk` });
+  return true;
+}
+
+/** Midtrans signature: sha512(order_id + status_code + gross_amount + server_key). */
+export function midtransSignature(orderId, statusCode, grossAmount, key = SERVER_KEY) {
+  return crypto.createHash('sha512').update(`${orderId}${statusCode}${grossAmount}${key}`).digest('hex');
+}
+
+function safeEqualHex(a, b) {
+  const x = Buffer.from(String(a), 'utf8');
+  const y = Buffer.from(String(b), 'utf8');
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+}
+
+const isPaid = (n) => n.transaction_status === 'settlement' || (n.transaction_status === 'capture' && (n.fraud_status || 'accept') === 'accept');
+
+async function handleNotification(req, res) {
+  let n;
+  try { n = await readJson(req); } catch { send(res, 400, { error: 'bad body' }); return; }
+  if (!SERVER_KEY) { send(res, 503, { error: 'midtrans not configured' }); return; }
+  const { order_id: orderId, status_code: statusCode, gross_amount: gross, signature_key: sig } = n;
+  if (!orderId || !statusCode || !gross || !sig || !safeEqualHex(sig, midtransSignature(orderId, statusCode, gross))) {
+    console.warn('[midtrans] rejected notification with bad signature', orderId);
+    send(res, 403, { error: 'bad signature' });
+    return;
+  }
+  const order = db.orders[orderId];
+  if (!order) { send(res, 404, { error: 'unknown order' }); return; }
+  if (Math.round(Number(gross)) !== order.amount) { send(res, 400, { error: 'amount mismatch' }); return; }
+  let state = n;
+  if (STATUS_CHECK) {
+    // ask Midtrans directly, so a replayed or stale notification can't grant anything on its own
+    try {
+      const r = await fetch(`${API_URL}/v2/${encodeURIComponent(orderId)}/status`, { headers: { accept: 'application/json', authorization: midtransAuth() } });
+      state = await r.json();
+      if (String(state.order_id) !== orderId || Math.round(Number(state.gross_amount)) !== order.amount) { send(res, 400, { error: 'status mismatch' }); return; }
+    } catch (e) {
+      send(res, 502, { error: 'status check failed' }); // Midtrans retries notifications
+      return;
+    }
+  }
+  if (isPaid(state)) creditOrder(order, 'midtrans');
+  else if (['deny', 'cancel', 'expire', 'failure'].includes(state.transaction_status) && order.status !== 'paid') { order.status = state.transaction_status; persist(); }
+  else if (order.status !== 'paid') { order.status = state.transaction_status || 'pending'; persist(); }
+  send(res, 200, { ok: true, status: order.status });
+}
+
+async function createTopup(p, body, req, res) {
+  const pack = findPackage(body.packageId);
+  if (!pack) { send(res, 400, { error: 'paket tidak ada' }); return; }
+  if (limited(`topup:${p.id}`, 10, 60_000)) { send(res, 429, { error: 'terlalu sering, coba lagi sebentar' }); return; }
+  const orderId = `NH-${Date.now().toString(36)}-${crypto.randomBytes(4).toString('hex')}`;
+  const order = { orderId, playerId: p.id, packageId: pack.id, berlian: pack.berlian, amount: pack.price, status: 'pending', createdAt: new Date().toISOString() };
+  if (SERVER_KEY) {
+    try {
+      const r = await fetch(SNAP_URL, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json', authorization: midtransAuth() },
+        body: JSON.stringify({
+          transaction_details: { order_id: orderId, gross_amount: pack.price },
+          item_details: [{ id: pack.id, price: pack.price, quantity: 1, name: `Neon Harbor ${pack.label}` }],
+          customer_details: { first_name: p.name },
+        }),
+      });
+      const j = await r.json();
+      if (!r.ok || !j.token) { console.warn('[midtrans] snap error', r.status, j); send(res, 502, { error: 'gagal membuat pembayaran' }); return; }
+      order.mode = 'midtrans';
+      db.orders[orderId] = order;
+      persist();
+      send(res, 200, { orderId, mode: 'midtrans', sandbox: !IS_PRODUCTION, token: j.token, redirectUrl: j.redirect_url });
+    } catch (e) {
+      send(res, 502, { error: 'gagal menghubungi Midtrans' });
+    }
+    return;
+  }
+  if (!DEMO_ALLOWED) { send(res, 503, { error: 'Top up belum aktif' }); return; }
+  order.mode = 'demo';
+  db.orders[orderId] = order;
+  persist();
+  send(res, 200, { orderId, mode: 'demo' });
+}
+
+// ---------------------------------------------------------------- API routes
+async function api(req, res, url) {
+  const route = `${req.method} ${url.pathname}`;
+  if (req.method === 'OPTIONS') { send(res, 204, ''); return; }
+  if (route === 'GET /api/health' || route === 'GET /healthz') {
+    send(res, 200, { ok: true, online: true, topup: SERVER_KEY ? (IS_PRODUCTION ? 'midtrans' : 'midtrans-sandbox') : DEMO_ALLOWED ? 'demo' : 'off', players: clients.size });
+    return;
+  }
+  if (route === 'GET /api/catalog') { send(res, 200, { houses: HOUSES, premium: PREMIUM_ITEMS, packages: TOPUP_PACKAGES }); return; }
+  if (route === 'POST /api/midtrans/notification') { await handleNotification(req, res); return; }
+
+  let body = {};
+  if (req.method === 'POST') {
+    try { body = await readJson(req); } catch { send(res, 400, { error: 'bad body' }); return; }
+  }
+  if (route === 'POST /api/guest') {
+    if (limited(`guest:${ipOf(req)}`, 20, 3600_000)) { send(res, 429, { error: 'terlalu banyak akun baru' }); return; }
+    const token = crypto.randomBytes(24).toString('hex');
+    const id = crypto.randomUUID();
+    const p = { id, name: cleanName(body.name), tokenHash: hashToken(token), cash: 250, berlian: 0, houses: [], permanent: [], createdAt: new Date().toISOString() };
+    db.players[id] = p;
+    byTokenHash.set(p.tokenHash, id);
+    persist();
+    send(res, 200, { token, profile: publicProfile(p) });
+    return;
+  }
+  const p = auth(req);
+  if (!p) { send(res, 401, { error: 'login dulu' }); return; }
+
+  if (route === 'GET /api/me') { send(res, 200, { profile: publicProfile(p) }); return; }
+  if (route === 'POST /api/name') { p.name = cleanName(body.name); persist(); send(res, 200, { profile: publicProfile(p) }); return; }
+  if (route === 'POST /api/sync') {
+    // in-game cash is earned by the game running on the phone, so it is reported by the client
+    const cash = Math.floor(Number(body.cash));
+    if (Number.isFinite(cash) && cash >= 0 && cash <= 100_000_000) p.cash = cash;
+    persist();
+    send(res, 200, { profile: publicProfile(p) });
+    return;
+  }
+  if (route === 'POST /api/buy') {
+    const currency = body.currency === 'berlian' ? 'berlian' : 'cash';
+    const house = findHouse(body.itemId);
+    const item = findPremium(body.itemId);
+    if (house) {
+      if (p.houses.includes(house.id)) { send(res, 409, { error: 'rumah ini sudah punyamu' }); return; }
+      if (currency === 'berlian') {
+        if (p.berlian < house.berlian) { send(res, 402, { error: 'Berlian kurang' }); return; }
+        p.berlian -= house.berlian;
+      } else {
+        const cash = Math.floor(Number(body.cash ?? p.cash));
+        if (Number.isFinite(cash) && cash >= 0) p.cash = cash;
+        if (p.cash < house.cash) { send(res, 402, { error: 'Uang kurang' }); return; }
+        p.cash -= house.cash;
+      }
+      p.houses.push(house.id);
+      persist(true);
+      send(res, 200, { profile: publicProfile(p), grant: { house: house.id, currency } });
+      return;
+    }
+    if (item) {
+      if (item.permanent && p.permanent.includes(item.id)) { send(res, 409, { error: 'sudah punya' }); return; }
+      if (p.berlian < item.berlian) { send(res, 402, { error: 'Berlian kurang' }); return; }
+      p.berlian -= item.berlian;
+      if (item.permanent) p.permanent.push(item.id);
+      if (item.cash) p.cash += item.cash;
+      persist(true);
+      send(res, 200, { profile: publicProfile(p), grant: { item: item.id } });
+      return;
+    }
+    send(res, 400, { error: 'barang tidak ada' });
+    return;
+  }
+  if (route === 'POST /api/topup') { await createTopup(p, body, req, res); return; }
+  if (route === 'POST /api/topup/demo-confirm') {
+    const order = db.orders[body.orderId];
+    if (!order || order.playerId !== p.id) { send(res, 404, { error: 'order tidak ada' }); return; }
+    if (order.mode !== 'demo' || !DEMO_ALLOWED) { send(res, 403, { error: 'bukan order demo' }); return; }
+    creditOrder(order, 'demo');
+    send(res, 200, { profile: publicProfile(p), status: order.status });
+    return;
+  }
+  const m = /^GET \/api\/topup\/([\w-]+)$/.exec(route);
+  if (m) {
+    const order = db.orders[m[1]];
+    if (!order || order.playerId !== p.id) { send(res, 404, { error: 'order tidak ada' }); return; }
+    send(res, 200, { status: order.status, berlian: order.berlian, profile: publicProfile(p) });
+    return;
+  }
+  send(res, 404, { error: 'not found' });
+}
+
+const server = http.createServer((req, res) => {
+  const url = new URL(req.url, 'http://x');
+  if (url.pathname.startsWith('/api/') || url.pathname === '/healthz') {
+    api(req, res, url).catch((e) => { console.error(e); if (!res.headersSent) send(res, 500, { error: 'server error' }); });
+    return;
+  }
+  if (req.method !== 'GET' && req.method !== 'HEAD') { send(res, 405, 'method not allowed'); return; }
+  serveStatic(req, res, url.pathname);
+});
+
+// ---------------------------------------------------------------- multiplayer rooms
+const clients = new Map(); // ws -> { player, room, state, lastChat }
+const rooms = new Map(); // roomId -> Set<ws>
+let roomSeq = 0;
+
+function pickRoom() {
+  for (const [id, set] of rooms) if (set.size < ROOM_SIZE) return id;
+  roomSeq += 1;
+  const id = `pelabuhan-${roomSeq}`;
+  rooms.set(id, new Set());
+  return id;
+}
+
+function broadcast(roomId, msg, except = null) {
+  const data = JSON.stringify(msg);
+  for (const ws of rooms.get(roomId) || []) if (ws !== except && ws.readyState === 1) ws.send(data);
+}
+
+function notifyPlayer(playerId, msg) {
+  for (const [ws, c] of clients) if (c.player.id === playerId && ws.readyState === 1) ws.send(JSON.stringify(msg));
+}
+
+const num = (v, lim) => (Number.isFinite(v) && Math.abs(v) <= lim ? v : null);
+
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 4096 });
+wss.on('connection', (ws) => {
+  const hello = setTimeout(() => ws.close(4001, 'no hello'), 5000);
+  ws.on('message', (raw) => {
+    let msg;
+    try { msg = JSON.parse(raw); } catch { return; }
+    const c = clients.get(ws);
+    if (!c) {
+      if (msg.t !== 'hello') return;
+      const id = byTokenHash.get(hashToken(String(msg.token || '')));
+      const player = id && db.players[id];
+      if (!player) { ws.close(4003, 'bad token'); return; }
+      clearTimeout(hello);
+      const room = pickRoom();
+      rooms.get(room).add(ws);
+      clients.set(ws, { player, room, state: null, lastChat: 0, chatCount: 0 });
+      ws.send(JSON.stringify({ t: 'welcome', id: player.id, room, max: ROOM_SIZE, profile: publicProfile(player) }));
+      broadcast(room, { t: 'sys', text: `${player.name} masuk kota` }, ws);
+      return;
+    }
+    if (msg.t === 's') {
+      const x = num(msg.x, 2000); const z = num(msg.z, 2000);
+      if (x === null || z === null) return;
+      c.state = {
+        x, z, y: num(msg.y, 500) ?? 0, h: num(msg.h, 100) ?? 0, sp: num(msg.sp, 200) ?? 0,
+        v: typeof msg.v === 'string' ? msg.v.slice(0, 16) : null, c: typeof msg.c === 'string' ? msg.c.slice(0, 9) : null,
+        w: typeof msg.w === 'string' ? msg.w.slice(0, 12) : 'fists', a: msg.a ? 1 : 0,
+      };
+    } else if (msg.t === 'chat') {
+      const now = Date.now();
+      if (now - c.lastChat < 1000) return;
+      c.lastChat = now;
+      const text = String(msg.text || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 120);
+      if (text) broadcast(c.room, { t: 'chat', from: c.player.name, id: c.player.id, text });
+    }
+  });
+  ws.on('close', () => {
+    clearTimeout(hello);
+    const c = clients.get(ws);
+    if (!c) return;
+    clients.delete(ws);
+    const set = rooms.get(c.room);
+    set.delete(ws);
+    broadcast(c.room, { t: 'leave', id: c.player.id });
+    broadcast(c.room, { t: 'sys', text: `${c.player.name} keluar` });
+    if (!set.size) rooms.delete(c.room);
+  });
+});
+
+setInterval(() => {
+  const now = Date.now();
+  for (const [roomId, set] of rooms) {
+    const list = [];
+    for (const ws of set) {
+      const c = clients.get(ws);
+      if (c && c.state) list.push({ id: c.player.id, n: c.player.name, ...c.state });
+    }
+    broadcast(roomId, { t: 'snap', ts: now, p: list });
+  }
+}, TICK_MS);
+
+server.listen(PORT, () => {
+  console.log(`Neon Harbor server on :${PORT} | top up: ${SERVER_KEY ? (IS_PRODUCTION ? 'Midtrans PRODUCTION' : 'Midtrans Sandbox') : DEMO_ALLOWED ? 'Mode Demo' : 'off'} | data: ${DB_FILE}`);
+});
+
+process.on('SIGTERM', () => { persist(true); process.exit(0); });

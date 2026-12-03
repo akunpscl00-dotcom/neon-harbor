@@ -1,0 +1,15 @@
+{
+  "name": "neon-harbor-online",
+  "version": "1.1.0",
+  "private": true,
+  "description": "Neon Harbor with online rooms, shop and Berlian top up (Midtrans Snap)",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node server/test.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

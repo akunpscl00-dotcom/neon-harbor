@@ -20,6 +20,7 @@ export function snapshot(game) {
     ammo: Object.fromEntries(Object.entries(p.ammo).filter(([, v]) => Number.isFinite(v))),
     weapon: p.weapon,
     tokens: game.places.takenTokens(),
+    houses: [...game.houses],
     stats: game.stats,
   };
 }
