@@ -113,11 +113,11 @@ async function testMidtrans() {
     mockState[orderId].status = 'settlement';
     r = await call(base, 'POST', '/api/midtrans/notification', signed);
     me = await call(base, 'GET', '/api/me', null, tok);
-    ok(r.status === 200 && me.j.profile.berlian === 550, 'paid + signed notification credits 550 Berlian');
+    ok(r.status === 200 && me.j.profile.berlian === 578, 'paid + signed notification credits 550 Berlian (+28 promo top up pertama 5%)');
     r = await call(base, 'POST', '/api/midtrans/notification', signed);
     await call(base, 'POST', '/api/midtrans/notification', signed);
     me = await call(base, 'GET', '/api/me', null, tok);
-    ok(me.j.profile.berlian === 550, 'repeated notifications credit only once (idempotent)');
+    ok(me.j.profile.berlian === 578, 'repeated notifications credit only once (idempotent)');
     const st = await call(base, 'GET', `/api/topup/${orderId}`, null, tok);
     ok(st.j.status === 'paid', 'order status = paid');
     // someone else's token cannot read the order
@@ -125,11 +125,11 @@ async function testMidtrans() {
     ok((await call(base, 'GET', `/api/topup/${orderId}`, null, other.j.token)).status === 404, "other players can't see the order");
     // shop
     let b = await call(base, 'POST', '/api/buy', { itemId: 'paket_senjata', currency: 'berlian' }, tok);
-    ok(b.status === 200 && b.j.profile.berlian === 400 && b.j.profile.permanent.includes('paket_senjata'), 'buy Paket Senjata for 150 Berlian');
+    ok(b.status === 200 && b.j.profile.berlian === 428 && b.j.profile.permanent.includes('paket_senjata'), 'buy Paket Senjata for 150 Berlian');
     b = await call(base, 'POST', '/api/buy', { itemId: 'paket_senjata', currency: 'berlian' }, tok);
     ok(b.status === 409, 'cannot buy a permanent item twice');
     b = await call(base, 'POST', '/api/buy', { itemId: 'rumah', currency: 'berlian' }, tok);
-    ok(b.status === 200 && b.j.profile.berlian === 0 && b.j.profile.houses.includes('rumah'), 'buy Rumah Bayview Hill for 400 Berlian');
+    ok(b.status === 200 && b.j.profile.berlian === 28 && b.j.profile.houses.includes('rumah'), 'buy Rumah Bayview Hill for 400 Berlian');
     b = await call(base, 'POST', '/api/buy', { itemId: 'villa', currency: 'berlian' }, tok);
     ok(b.status === 402, 'not enough Berlian -> refused');
     b = await call(base, 'POST', '/api/buy', { itemId: 'kontrakan', currency: 'cash', cash: 6000 }, tok);
@@ -141,7 +141,7 @@ async function testMidtrans() {
     const s3 = spawn(process.execPath, [path.join(HERE, 'index.js')], { env: { ...process.env, PORT: '18902', DATA_DIR: s.dataDir, MIDTRANS_SERVER_KEY: FAKE_KEY, NODE_ENV: 'production', ALLOW_GUEST: '1' }, stdio: 'ignore' });
     await waitUp(base);
     me = await call(base, 'GET', '/api/me', null, tok);
-    ok(me.status === 200 && me.j.profile.houses.length === 2 && me.j.profile.permanent.length === 1, 'account, houses and items survive a server restart');
+    ok(me.status === 200 && me.j.profile.houses.length === 2 && me.j.profile.permanent.length === 2 && me.j.profile.permanent.includes('senjata_ak47') && me.j.profile.costumes.includes('starter_neon') && me.j.profile.promo.tier === 'starter', 'account, houses, items, promo AK47 + costume survive a server restart');
     s3.kill();
   } finally { s.child.kill(); }
 }
@@ -161,7 +161,7 @@ async function testDemoAndRooms() {
     ok(c.status === 404, "can't confirm someone else's order");
     c = await call(base, 'POST', '/api/topup/demo-confirm', { orderId: t.j.orderId }, a.j.token);
     await call(base, 'POST', '/api/topup/demo-confirm', { orderId: t.j.orderId }, a.j.token);
-    ok(c.j.profile.berlian === 100 && (await call(base, 'GET', '/api/me', null, a.j.token)).j.profile.berlian === 100, 'demo pay credits 100 once');
+    ok(c.j.profile.berlian === 102 && (await call(base, 'GET', '/api/me', null, a.j.token)).j.profile.berlian === 102, 'demo pay credits 100 (+2 bonus biasa 2%) once');
     const n = await call(base, 'POST', '/api/midtrans/notification', { order_id: t.j.orderId, status_code: '200', gross_amount: '10000.00', signature_key: 'x' });
     ok(n.status === 503, 'Midtrans notification endpoint closed when no key');
     // rooms
@@ -244,7 +244,7 @@ async function testGoogle() {
     const meGuest = await call(base, 'GET', '/api/me', null, guestTok);
     ok(meGuest.status === 401 && meGuest.j.guest === true, 'old guest token cannot play online, flagged as guest');
     const info = await call(base, 'GET', '/api/guest/info', null, guestTok);
-    ok(info.status === 200 && info.j.guest.berlian === 100, 'guest progress visible for linking (100 Berlian)');
+    ok(info.status === 200 && info.j.guest.berlian === 102, 'guest progress visible for linking (102 Berlian)');
     const login = (cred, extra = {}, tok) => call(base, 'POST', '/api/login/google', { credential: cred, ...extra }, tok);
     const now = Math.floor(Date.now() / 1000);
     ok((await login(googleToken({ aud: 'someone-else.apps.googleusercontent.com' }))).status === 401, 'token for another app (aud) rejected');
@@ -255,11 +255,11 @@ async function testGoogle() {
     ok((await login(googleToken({}, { kid: 'nope' }))).status === 401, 'unknown key id rejected');
     ok((await login('not.a.jwt')).status === 401, 'garbage rejected');
     const first = await login(googleToken(), { linkGuest: true }, guestTok);
-    ok(first.status === 200 && first.j.linked === true && first.j.profile.berlian === 100 && first.j.profile.google, 'first Google login carries over the guest progress');
+    ok(first.status === 200 && first.j.linked === true && first.j.profile.berlian === 102 && first.j.profile.google, 'first Google login carries over the guest progress');
     ok((await call(base, 'GET', '/api/guest/info', null, guestTok)).status === 404, 'old guest token no longer works after linking');
     const tok = first.j.token;
     const me = await call(base, 'GET', '/api/me', null, tok);
-    ok(me.status === 200 && me.j.profile.berlian === 100 && !('email' in me.j.profile), 'Google session works; email not sent to the client');
+    ok(me.status === 200 && me.j.profile.berlian === 102 && !('email' in me.j.profile), 'Google session works; email not sent to the client');
     const again = await login(googleToken());
     ok(again.status === 200 && again.j.profile.id === first.j.profile.id && again.j.linked === false, 'same Google account on another phone = same profile');
     const other = await login(googleToken({ sub: '2000002', given_name: 'Budi', email: 'budi@example.com' }), { linkGuest: true }, guestTok);

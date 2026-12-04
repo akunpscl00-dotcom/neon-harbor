@@ -1,6 +1,6 @@
 // Nico Vale, the player: walking, sprinting, jumping, stealing and driving cars, weapons and health.
 import * as THREE from 'three';
-import { PLAYER, WEAPONS, WEAPON_ORDER } from './config.js';
+import { PLAYER, WEAPONS, WEAPON_ORDER, emptyAmmo } from './config.js';
 import { Human } from './human.js';
 import { vehicles } from './vehicle.js';
 import { isDown, wasPressed, axis, getMouse } from './input.js';
@@ -18,7 +18,7 @@ export class Player {
     this.body.isPlayer = true;
     this.vehicle = null;
     this.armor = 0;
-    this.ammo = { fists: Infinity, pistol: 0, smg: 0, shotgun: 0 };
+    this.ammo = emptyAmmo();
     this.owned = new Set(['fists']);
     this.weapon = 'fists';
     this.mag = 0;
@@ -45,7 +45,7 @@ export class Player {
     this.weapon = id;
     const w = WEAPONS[id];
     this.mag = w.mag ? Math.min(w.mag, this.ammo[id]) : 0;
-    this.body.setArmed(!w.melee);
+    this.body.setArmed(!w.melee, id);
     play('click');
   }
 
@@ -148,7 +148,7 @@ export class Player {
     this.cooldown -= dt;
     if (!this.body.alive) { this.body.animate(dt); this.body.sync(); return; }
     if (mouse.wheel) this.cycleWeapon(mouse.wheel);
-    ['Digit1', 'Digit2', 'Digit3', 'Digit4'].forEach((code, i) => { if (wasPressed(code)) this.selectWeapon(WEAPON_ORDER[i]); });
+    ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6'].forEach((code, i) => { if (wasPressed(code)) this.selectWeapon(WEAPON_ORDER[i]); });
     if (wasPressed('KeyF')) {
       if (this.vehicle) this.exitVehicle();
       else {

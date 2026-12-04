@@ -133,6 +133,8 @@ export function play(name, distance = 0) {
   switch (name) {
     case 'pistol': noiseBurst(0.18, 1400, 0.8, 0.9 * v); tone(160, 0.12, 'square', 0.25 * v, 0, 60); break;
     case 'smg': noiseBurst(0.09, 1800, 1, 0.6 * v); tone(200, 0.06, 'square', 0.15 * v, 0, 90); break;
+    case 'uzi': noiseBurst(0.06, 2200, 1.2, 0.5 * v); tone(240, 0.05, 'square', 0.13 * v, 0, 110); break;
+    case 'rifle': noiseBurst(0.22, 1000, 0.7, 1.0 * v); tone(120, 0.16, 'sawtooth', 0.3 * v, 0, 50); break;
     case 'shotgun': noiseBurst(0.35, 700, 0.6, 1.2 * v); tone(90, 0.3, 'sawtooth', 0.35 * v, 0, 40); break;
     case 'punch': noiseBurst(0.08, 400, 2, 0.6 * v); break;
     case 'hit': noiseBurst(0.06, 2500, 3, 0.3 * v); break;

@@ -14,6 +14,30 @@ geo.leg.translate(0, -0.45, 0);
 geo.arm.translate(0, -0.3, 0);
 geo.gun.translate(0, -0.6, 0.16);
 
+// costume parts (see costumes.js)
+const cgeo = {
+  helmet: new THREE.BoxGeometry(0.36, 0.38, 0.36),
+  visor: new THREE.BoxGeometry(0.32, 0.07, 0.04),
+  mask: new THREE.BoxGeometry(0.32, 0.13, 0.04),
+  beard: new THREE.BoxGeometry(0.3, 0.16, 0.08),
+  jacket: new THREE.BoxGeometry(0.62, 0.62, 0.34),
+  stripe: new THREE.BoxGeometry(0.035, 0.5, 0.035),
+  belt: new THREE.BoxGeometry(0.6, 0.07, 0.34),
+  cape: new THREE.BoxGeometry(0.56, 0.95, 0.04),
+  horn: new THREE.ConeGeometry(0.045, 0.16, 5),
+  crownBand: new THREE.BoxGeometry(0.34, 0.06, 0.34),
+  crownTip: new THREE.ConeGeometry(0.035, 0.09, 4),
+  scarf: new THREE.BoxGeometry(0.36, 0.08, 0.34),
+  backpack: new THREE.BoxGeometry(0.4, 0.46, 0.16),
+  halo: new THREE.TorusGeometry(0.2, 0.025, 6, 18),
+};
+cgeo.cape.translate(0, -0.47, 0);
+const glowMats = new Map();
+function glow(color) {
+  if (!glowMats.has(color)) glowMats.set(color, new THREE.MeshBasicMaterial({ color }));
+  return glowMats.get(color);
+}
+
 const mats = new Map();
 function mat(color) {
   if (!mats.has(color)) mats.set(color, new THREE.MeshLambertMaterial({ color }));
@@ -66,6 +90,10 @@ export class Human {
     const top = new THREE.Mesh(look.cap ? geo.cap : geo.hair, mat(look.cap ?? look.hair));
     top.position.set(0, 0.18, look.cap ? 0.05 : 0);
     this.head.add(top);
+    this.top = top;
+    this.baseLook = look;
+    this.costumeId = null;
+    this.costumeParts = [];
     this.legL = new THREE.Mesh(geo.leg, mat(look.pants));
     this.legR = new THREE.Mesh(geo.leg, mat(look.pants));
     this.legL.position.set(-0.14, 0.95, 0);
@@ -84,9 +112,60 @@ export class Human {
     this.sync();
   }
 
-  setArmed(armed) {
+  setArmed(armed, weaponId = null) {
     this.armed = armed;
     this.gun.visible = armed;
+    // longer gun for the AK47, stubby for the UZI (WEAPONS[id].gun scales the barrel)
+    const len = { ak47: 1.7, uzi: 0.7 }[weaponId] ?? 1;
+    this.gun.scale.z = len;
+  }
+
+  /**
+   * Wear a costume (an entry from costumes.js) or null for the normal clothes. Purely visual.
+   */
+  setCostume(costume) {
+    const id = costume ? costume.id : null;
+    if (id === this.costumeId) return;
+    this.costumeId = id;
+    for (const m of this.costumeParts) m.parent && m.parent.remove(m);
+    this.costumeParts = [];
+    const base = this.baseLook;
+    const look = costume ? { ...base, ...costume.look } : base;
+    this.torso.material = mat(look.shirt);
+    this.armL.material = mat(look.jacket ?? look.shirt);
+    this.armR.material = mat(look.jacket ?? look.shirt);
+    this.legL.material = mat(look.pants);
+    this.legR.material = mat(look.pants);
+    if (look.skin) this.head.material = mat(look.skin);
+    const capOn = !!look.cap && !look.helmet;
+    this.top.geometry = capOn ? geo.cap : geo.hair;
+    this.top.material = mat(capOn ? look.cap : look.hair ?? base.hair);
+    this.top.position.set(0, 0.18, capOn ? 0.05 : 0);
+    this.top.visible = !look.helmet;
+    if (!costume) return;
+    const add = (parent, g, m, x, y, z) => { const mesh = new THREE.Mesh(g, m); mesh.position.set(x, y, z); parent.add(mesh); this.costumeParts.push(mesh); return mesh; };
+    const L = costume.look;
+    if (L.helmet) add(this.head, cgeo.helmet, mat(L.helmet), 0, 0.02, 0);
+    if (L.visor) add(this.head, cgeo.visor, glow(L.visor), 0, 0.04, L.helmet ? 0.18 : 0.16);
+    if (L.mask) add(this.head, cgeo.mask, mat(L.mask), 0, -0.08, 0.16);
+    if (L.beard) add(this.head, cgeo.beard, mat(L.beard), 0, -0.13, 0.15);
+    if (L.horns) { add(this.head, cgeo.horn, glow(L.horns), -0.1, 0.25, 0).rotation.z = 0.35; add(this.head, cgeo.horn, glow(L.horns), 0.1, 0.25, 0).rotation.z = -0.35; }
+    if (L.crown) {
+      add(this.head, cgeo.crownBand, glow(L.crown), 0, L.helmet ? 0.24 : 0.22, 0);
+      for (const [x, z] of [[-0.13, 0.13], [0.13, 0.13], [0, 0.15], [-0.13, -0.13], [0.13, -0.13]]) add(this.head, cgeo.crownTip, glow(L.crown), x, 0.29, z);
+    }
+    if (L.halo) { const h = add(this.head, cgeo.halo, glow(L.halo), 0, 0.33, 0); h.rotation.x = Math.PI / 2; }
+    if (L.jacket) add(this.torso, cgeo.jacket, mat(L.jacket), 0, 0.01, 0).scale.set(1, 1, 1);
+    if (L.jacket) add(this.torso, new THREE.BoxGeometry(0.16, 0.6, 0.02), mat(look.shirt), 0, 0, 0.175); // open front
+    if (L.belt) add(this.torso, cgeo.belt, glow(L.belt), 0, -0.3, 0);
+    if (L.scarf) add(this.torso, cgeo.scarf, glow(L.scarf), 0, 0.33, 0);
+    if (L.cape) { const c = add(this.torso, cgeo.cape, mat(L.cape), 0, 0.3, -0.18); c.rotation.x = 0.12; }
+    if (L.backpack) add(this.torso, cgeo.backpack, mat(L.backpack), 0, 0.02, -0.24);
+    if (L.glow) {
+      for (const arm of [this.armL, this.armR]) add(arm, cgeo.stripe, glow(L.glow), 0, -0.32, 0.095);
+      for (const leg of [this.legL, this.legR]) add(leg, cgeo.stripe, glow(L.glow), 0, -0.5, 0.125);
+      add(this.torso, new THREE.BoxGeometry(0.035, 0.55, 0.02), glow(L.glow), L.jacket ? 0.1 : 0, 0, L.jacket ? 0.19 : 0.16);
+    }
   }
 
   /** Walk cycle and pose for this frame. */

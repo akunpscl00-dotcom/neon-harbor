@@ -64,8 +64,13 @@ export const WEAPONS = {
   pistol: { name: 'P9 Pocket', damage: 26, rate: 0.26, range: 90, spread: 0.012, mag: 12, sound: 'pistol' },
   smg: { name: 'Rattler SMG', damage: 15, rate: 0.085, range: 70, spread: 0.035, mag: 30, sound: 'smg' },
   shotgun: { name: 'Breaker 12', damage: 13, pellets: 7, rate: 0.85, range: 35, spread: 0.09, mag: 6, sound: 'shotgun' },
+  // promo weapons (first top up): permanent, never sold in Lockbox Arms
+  uzi: { name: 'UZI', damage: 13, rate: 0.06, range: 55, spread: 0.05, mag: 32, sound: 'uzi', gun: 0.7 },
+  ak47: { name: 'AK47', damage: 30, rate: 0.11, range: 110, spread: 0.018, mag: 30, sound: 'rifle', gun: 1.7 },
 };
-export const WEAPON_ORDER = ['fists', 'pistol', 'smg', 'shotgun'];
+export const WEAPON_ORDER = ['fists', 'pistol', 'smg', 'shotgun', 'uzi', 'ak47'];
+/** Fresh ammo table with every weapon at 0 (fists unlimited). */
+export const emptyAmmo = () => Object.fromEntries(WEAPON_ORDER.map((id) => [id, id === 'fists' ? Infinity : 0]));
 
 export const SHOP_ITEMS = [
   { id: 'pistol', label: 'P9 Pocket pistol', price: 300, weapon: 'pistol', ammo: 36 },

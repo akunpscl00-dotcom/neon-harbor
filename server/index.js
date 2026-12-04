@@ -18,6 +18,8 @@
 //                             case-insensitively with the Google-verified email. Never commit it.
 //   GM_SUBS                   comma-separated Google account IDs ("sub") that are GM, as an alternative.
 //                             Neither set = nobody is GM. Guest accounts can never be GM.
+//   EVENT_NOW                 pretend the clock is this time (ISO, e.g. 2026-12-24T20:00+07:00) for events.
+//                             Ignored when NODE_ENV=production. DEV_CLOCK=1 also opens POST /api/dev/clock.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -26,6 +28,9 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { makeGoogleVerifier } from './google.js';
 import { HOUSES, PREMIUM_ITEMS, TOPUP_PACKAGES, TITLES, GM_TITLE, findHouse, findPremium, findPackage, titleFor, titleRank } from '../game/src/catalog.js';
+import { NEWBIE_TITLE, FIRST_TOPUP_PROMO, REGULAR_TOPUP_BONUS, promoTierFor, promoBonus, regularBonus } from '../game/src/catalog.js';
+import { COSTUMES, findCostume } from '../game/src/costumes.js';
+import { createEvents } from './events.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const GAME_DIR = path.resolve(HERE, '../game');
@@ -91,7 +96,7 @@ for (const o of Object.values(db.orders)) {
   if (p && !isGM(p) && countsForTitle(o)) p.spent += Math.max(0, Math.round(Number(o.amount) || 0));
 }
 // GM outranks every spender title and replaces it
-const titleId = (p) => { if (isGM(p)) return GM_TITLE.id; const t = titleFor(p.spent || 0); return t ? t.id : null; };
+const titleId = (p) => { if (isGM(p)) return GM_TITLE.id; const t = titleFor(p.spent || 0); return t ? t.id : (p.starterTitle === NEWBIE_TITLE.id ? NEWBIE_TITLE.id : null); };
 function newSession(p) {
   const token = crypto.randomBytes(24).toString('hex');
   const h = hashToken(token);
@@ -115,9 +120,18 @@ function cleanName(raw) {
 function publicProfile(p) {
   if (isGM(p)) {
     // the owner's account: every house and every permanent item, no spend counted
-    return { id: p.id, name: p.name, cash: p.cash, berlian: p.berlian, houses: HOUSES.map((h) => h.id), permanent: PREMIUM_ITEMS.filter((i) => i.permanent).map((i) => i.id), google: true, spent: 0, title: GM_TITLE.id, gm: true };
+    return { id: p.id, name: p.name, cash: p.cash, berlian: p.berlian, houses: HOUSES.map((h) => h.id), permanent: PREMIUM_ITEMS.filter((i) => i.permanent).map((i) => i.id), google: true, spent: 0, title: GM_TITLE.id, gm: true, ...extraProfile(p, true) };
   }
-  return { id: p.id, name: p.name, cash: p.cash, berlian: p.berlian, houses: p.houses, permanent: p.permanent, google: !!p.googleSub, spent: p.spent || 0, title: titleId(p), gm: false };
+  return { id: p.id, name: p.name, cash: p.cash, berlian: p.berlian, houses: p.houses, permanent: p.permanent, google: !!p.googleSub, spent: p.spent || 0, title: titleId(p), gm: false, ...extraProfile(p, false) };
+}
+/** Costumes, worn costume and first-top-up promo status (events branch). GM owns every costume. */
+function extraProfile(p, gm) {
+  return {
+    costumes: gm ? COSTUMES.map((c) => c.id) : p.costumes || [],
+    costume: p.costume || null,
+    starterTitle: p.starterTitle || null,
+    promo: gm ? { claimed: true, tier: null } : { claimed: !!p.promo, tier: p.promo ? p.promo.tier : null },
+  };
 }
 
 // ---------------------------------------------------------------- http helpers
@@ -195,10 +209,35 @@ function creditOrder(order, how) {
   p.berlian += order.berlian;
   const before = titleId(p);
   if (!isGM(p) && countsForTitle(order)) p.spent = (p.spent || 0) + order.amount;
+  // PROMO TOP UP PERTAMA: the first counted top up that reaches a tier; once per account, ever
+  let promo = null;
+  if (!isGM(p) && countsForTitle(order) && !p.promo) {
+    const tier = promoTierFor(order.amount);
+    if (tier) {
+      const bonus = promoBonus(tier, order.berlian);
+      p.promo = { tier: tier.id, orderId: order.orderId, bonus, at: order.paidAt };
+      p.berlian += bonus;
+      if (tier.title) p.starterTitle = tier.title;
+      for (const id of tier.items) if (!p.permanent.includes(id)) p.permanent.push(id);
+      if (tier.costume) { p.costumes = p.costumes || []; if (!p.costumes.includes(tier.costume)) p.costumes.push(tier.costume); if (!p.costume) p.costume = tier.costume; }
+      order.promo = tier.id;
+      order.bonusBerlian = bonus;
+      promo = { tier: tier.id, bonus, gets: tier.gets };
+    }
+  }
+  // regular bonus on every other paid top up (not on the promo order, never for GM)
+  const regBonus = !promo && !isGM(p) && countsForTitle(order) ? regularBonus(order.amount, order.berlian) : 0;
+  if (regBonus) { p.berlian += regBonus; order.regularBonus = regBonus; }
+  // Event Bonus Top Up (off by default)
+  const evPct = isGM(p) ? 0 : events.topupBonusPct();
+  const evBonus = evPct ? Math.round((order.berlian * evPct) / 100) : 0;
+  if (evBonus) { p.berlian += evBonus; order.eventBonus = evBonus; }
   const after = titleId(p);
   persist(true);
   const up = !isGM(p) && after && titleRank(after) > titleRank(before) ? after : null;
-  notifyPlayer(p.id, { t: 'wallet', profile: publicProfile(p), note: `+${order.berlian} Berlian masuk`, ...(up ? { titleUp: up } : {}) });
+  const extra = (promo && promo.bonus ? promo.bonus : 0) + regBonus + evBonus;
+  const note = `+${order.berlian}${extra ? ` (+${extra} bonus)` : ''} Berlian masuk${promo ? ` · Promo top up pertama: ${promo.gets.join(', ')}` : ''}`;
+  notifyPlayer(p.id, { t: 'wallet', profile: publicProfile(p), note, ...(up ? { titleUp: up } : {}), ...(promo ? { promo } : {}) });
   if (up) {
     const name = TITLES[titleRank(up)].name;
     const sent = new Set();
@@ -336,7 +375,18 @@ async function api(req, res, url) {
     send(res, 200, { ok: true, online: LOGIN_MODE !== 'off', login: LOGIN_MODE, googleClientId: GOOGLE_CLIENT_ID || null, topup: SERVER_KEY ? (IS_PRODUCTION ? 'midtrans' : 'midtrans-sandbox') : DEMO_ALLOWED ? 'demo' : 'off', players: clients.size });
     return;
   }
-  if (route === 'GET /api/catalog') { send(res, 200, { houses: HOUSES, premium: PREMIUM_ITEMS, packages: TOPUP_PACKAGES, titles: TITLES }); return; }
+  if (route === 'GET /api/catalog') { send(res, 200, { houses: HOUSES, premium: PREMIUM_ITEMS, packages: TOPUP_PACKAGES, titles: TITLES, costumes: COSTUMES, promo: FIRST_TOPUP_PROMO, regularBonus: REGULAR_TOPUP_BONUS.map((r) => ({ ...r, max: Number.isFinite(r.max) ? r.max : null })) }); return; }
+  if (route === 'POST /api/dev/clock') {
+    // tests / previews only: move the event clock. Never on a live server.
+    if (!DEV_CLOCK) { send(res, 404, { error: 'not found' }); return; }
+    let b = {};
+    try { b = await readJson(req); } catch { /* */ }
+    const at = Date.parse(b.at);
+    if (!Number.isFinite(at)) { send(res, 400, { error: 'bad time' }); return; }
+    clockOffset = at - Date.now();
+    send(res, 200, { ok: true, now: eventNow() });
+    return;
+  }
   if (route === 'POST /api/midtrans/notification') { await handleNotification(req, res); return; }
 
   let body = {};
@@ -414,6 +464,7 @@ async function api(req, res, url) {
       send(res, 200, { profile: publicProfile(p), grant: { house: house.id, currency } });
       return;
     }
+    if (item && item.gift) { send(res, 403, { error: 'item ini hadiah, tidak dijual' }); return; }
     if (item) {
       if (item.permanent && p.permanent.includes(item.id)) { send(res, 409, { error: 'sudah punya' }); return; }
       if (p.berlian < item.berlian) { send(res, 402, { error: 'Berlian kurang' }); return; }
@@ -428,6 +479,40 @@ async function api(req, res, url) {
     return;
   }
   if (route === 'POST /api/topup') { await createTopup(p, body, req, res); return; }
+  // ---- events + costumes
+  if (route === 'GET /api/events') {
+    const room = [...clients.values()].find((c) => c.player.id === p.id)?.room || null;
+    send(res, 200, { events: events.state(p, room), profile: publicProfile(p) });
+    return;
+  }
+  if (route === 'POST /api/events/login' || route === 'POST /api/events/season') {
+    const r = route.endsWith('login') ? events.claimLogin(p) : events.claimSeason(p, String(body.id || ''));
+    if (r.error) { send(res, 409, { error: r.error }); return; }
+    send(res, 200, { ...r, profile: publicProfile(p), events: events.state(p, null) });
+    return;
+  }
+  if (route === 'POST /api/costume/buy') {
+    const c = findCostume(body.id);
+    if (!c) { send(res, 400, { error: 'kostum tidak ada' }); return; }
+    p.costumes = p.costumes || [];
+    if (isGM(p) || p.costumes.includes(c.id)) { send(res, 409, { error: 'kostum ini sudah punyamu' }); return; }
+    if (c.berlian === null) { send(res, 403, { error: `kostum ini cuma dari ${c.from}` }); return; }
+    if (p.berlian < c.berlian) { send(res, 402, { error: 'Berlian kurang' }); return; }
+    p.berlian -= c.berlian;
+    p.costumes.push(c.id);
+    p.costume = c.id;
+    persist(true);
+    send(res, 200, { profile: publicProfile(p) });
+    return;
+  }
+  if (route === 'POST /api/costume/wear') {
+    const id = body.id ? String(body.id) : null;
+    if (id && !(isGM(p) ? findCostume(id) : (p.costumes || []).includes(id))) { send(res, 403, { error: 'kostum ini belum punyamu' }); return; }
+    p.costume = id;
+    persist();
+    send(res, 200, { profile: publicProfile(p) });
+    return;
+  }
   if (route === 'POST /api/topup/demo-confirm') {
     const order = db.orders[body.orderId];
     if (!order || order.playerId !== p.id) { send(res, 404, { error: 'order tidak ada' }); return; }
@@ -459,6 +544,14 @@ const server = http.createServer((req, res) => {
 // ---------------------------------------------------------------- multiplayer rooms
 const clients = new Map(); // ws -> { player, room, state, lastChat }
 const rooms = new Map(); // roomId -> Set<ws>
+// ---------------------------------------------------------------- events (server/events.js)
+const DEV_CLOCK = process.env.NODE_ENV !== 'production' && process.env.DEV_CLOCK === '1';
+let clockOffset = process.env.NODE_ENV !== 'production' && process.env.EVENT_NOW && Number.isFinite(Date.parse(process.env.EVENT_NOW)) ? Date.parse(process.env.EVENT_NOW) - Date.now() : 0;
+const eventNow = () => Date.now() + clockOffset;
+const roomMembers = (room) => [...(rooms.get(room) || [])].map((ws) => clients.get(ws)?.player).filter(Boolean);
+const events = createEvents({ db, persist, isGM, notifyPlayer, broadcast, publicProfile, nowFn: eventNow });
+setInterval(() => events.tick([...rooms.keys()]), 5000).unref();
+const roomTick = (room) => events.tick([room]);
 let roomSeq = 0;
 
 function pickRoom() {
@@ -499,6 +592,9 @@ wss.on('connection', (ws) => {
       rooms.get(room).add(ws);
       clients.set(ws, { player, room, tokenHash, state: null, lastChat: 0, chatCount: 0 });
       ws.send(JSON.stringify({ t: 'welcome', id: player.id, room, max: ROOM_SIZE, profile: publicProfile(player) }));
+      roomTick(room);
+      const hunt = events.huntOf(room);
+      if (hunt) ws.send(JSON.stringify({ t: 'hunt', hunt }));
       broadcast(room, isGM(player) ? { t: 'sys', text: `GM ${player.name} (pembuat game) masuk kota`, g: GM_TITLE.id } : { t: 'sys', text: `${player.name} masuk kota` }, ws);
       return;
     }
@@ -516,6 +612,11 @@ wss.on('connection', (ws) => {
       c.lastChat = now;
       const text = String(msg.text || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 120);
       if (text) broadcast(c.room, { t: 'chat', from: c.player.name, id: c.player.id, g: titleId(c.player), gm: isGM(c.player), text });
+    } else if (msg.t === 'hunt') {
+      events.onHunt(c, msg);
+    } else if (msg.t === 'gm') {
+      const r = events.onGM(c, msg, roomMembers);
+      ws.send(JSON.stringify({ t: 'gmres', op: msg.op, ...r }));
     }
   });
   ws.on('close', () => {
@@ -537,7 +638,7 @@ setInterval(() => {
     const list = [];
     for (const ws of set) {
       const c = clients.get(ws);
-      if (c && c.state) list.push({ ...c.state, id: c.player.id, n: c.player.name, g: titleId(c.player), gm: isGM(c.player) });
+      if (c && c.state) list.push({ ...c.state, id: c.player.id, n: c.player.name, g: titleId(c.player), gm: isGM(c.player), k: c.player.costume || null });
     }
     broadcast(roomId, { t: 'snap', ts: now, p: list });
   }

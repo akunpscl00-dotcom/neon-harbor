@@ -1,7 +1,7 @@
 // Neon Harbor: boots the city and every system, runs the frame loop, and owns the game's modes
 // (title, play, pause, shop, flatlined), money, the clock, saving and respawning.
 import * as THREE from 'three';
-import { CLOCK, PLAYER, WEAPONS, WEAPON_ORDER, blockCenter, roadCenter } from './config.js';
+import { CLOCK, PLAYER, WEAPONS, WEAPON_ORDER, emptyAmmo, blockCenter, roadCenter } from './config.js';
 import { buildCity, collideCircle, districtAt } from './city.js';
 import { Sky } from './sky.js';
 import { Effects } from './effects.js';
@@ -196,7 +196,7 @@ class Game {
     this.stats = freshStats();
     const p = this.player;
     p.owned = new Set(['fists']);
-    p.ammo = { fists: Infinity, pistol: 0, smg: 0, shotgun: 0 };
+    p.ammo = emptyAmmo();
     p.selectWeapon('fists');
     p.armor = 0;
     p.body.health = 100;
@@ -221,7 +221,7 @@ class Game {
     this.clock = save.clock;
     this.stats = { ...freshStats(), ...save.stats };
     p.owned = new Set(save.owned);
-    p.ammo = { fists: Infinity, pistol: 0, smg: 0, shotgun: 0, ...save.ammo };
+    p.ammo = { ...emptyAmmo(), ...save.ammo };
     p.selectWeapon(save.weapon);
     p.armor = save.player.armor;
     p.body.health = save.player.health;

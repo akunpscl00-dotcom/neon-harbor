@@ -232,7 +232,7 @@ class Remote {
       if (c.c) this.car.material.color.set(c.c);
     } else {
       Object.assign(this.body, { x, y, z, heading: h, speed: c.sp, aiming: !!c.a });
-      this.body.setArmed(c.w && c.w !== 'fists');
+      this.body.setArmed(c.w && c.w !== 'fists', c.w);
       this.body.animate(dt);
       this.body.sync();
     }
