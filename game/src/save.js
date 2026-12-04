@@ -12,7 +12,7 @@ export function snapshot(game) {
   return {
     version: 1,
     savedAt: new Date().toISOString(),
-    money: game.money,
+    money: game.moneyHold != null ? game.moneyHold : game.money, // Co-GM's full wallet is never saved to the phone
     clock: game.clock,
     next: game.missions.next,
     player: { x: p.x, z: p.z, health: Math.max(1, p.health), armor: p.armor },

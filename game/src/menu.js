@@ -442,7 +442,9 @@ export class Menu {
     // both balances are always on top
     const wallet = document.createElement('p');
     wallet.className = 'wallet';
-    wallet.innerHTML = `<span class="koin">&#9679; ${Math.floor(g.money).toLocaleString('id-ID')} Koin</span> &nbsp; <span class="gem">&#9670; ${on.berlian.toLocaleString('id-ID')} Berlian</span>`;
+    wallet.innerHTML = on.unlimited
+      ? '<span class="koin">&#9679; &#8734; Koin</span> &nbsp; <span class="gem">&#9670; &#8734; Berlian</span> &nbsp; <small>Co-GM: belanja gratis untuk diri sendiri</small>'
+      : `<span class="koin">&#9679; ${Math.floor(g.money).toLocaleString('id-ID')} Koin</span> &nbsp; <span class="gem">&#9670; ${on.berlian.toLocaleString('id-ID')} Berlian</span>`;
     body.appendChild(wallet);
     if (this.shopMsg) {
       const m = document.createElement('p');
@@ -542,7 +544,7 @@ export class Menu {
     const broke = g.online.shopFree ? false : koin ? g.money < itemPrice(item) : g.online.berlian < itemPrice(item);
     const w = item.weapons && WEAPONS[item.weapons[0]];
     const sub = [item.desc, w && !item.ammo?.grenade ? `kelas ${w.tier}/8` : '', needs ? `butuh ${needs}` : ''].filter(Boolean).join(' · ');
-    this.row(body, `${item.name}${owned ? ' (punya)' : ''}`, sub, [[this.priceLabel(item), owned || needs || broke || (item.armor && g.player.armor >= 100), (b) => this.buyItem(item, b)]]);
+    this.row(body, `${item.name}${owned ? ' (punya)' : ''}`, sub, [[owned ? 'Sudah punya' : this.priceLabel(item), owned || needs || broke || (item.armor && g.player.armor >= 100), (b) => this.buyItem(item, b)]]);
   }
 
   shopKoin(body) {
@@ -825,6 +827,7 @@ export class Menu {
     mode.textContent = on.topupMode === 'demo' ? 'MODE DEMO: tidak ada uang sungguhan. Tombol bayar cuma simulasi untuk uji coba.'
       : on.topupMode === 'midtrans-sandbox' ? 'MODE SANDBOX MIDTRANS: pembayaran uji coba, bukan uang sungguhan.' : 'Bayar lewat Midtrans: QRIS (scan pakai m-banking / DANA / OVO / GoPay / ShopeePay), GoPay, atau Virtual Account bank.';
     body.appendChild(mode);
+    if (on.topupMode !== 'demo') this.payLegend(body, on.payments || []);
     // first-top-up promo banner, until the first top up is done (GM never sees it)
     const promoOpen = on.profile && on.profile.promo && !on.profile.promo.claimed;
     if (promoOpen) {
@@ -925,11 +928,30 @@ export class Menu {
     }], ['Batal', false, () => { this.shopTab = 'topup'; this.renderShop(); }]]);
   }
 
+  /** v1.4.2: which ways to pay (text/CSS marks only, no brand logos). DANA shows only if the server enabled it. */
+  payLegend(body, list) {
+    const has = (x) => !list.length || list.includes(x);
+    const items = [
+      ['qris', 'QR', 'Scan QRIS', has('other_qris')],
+      ['gopay', 'GP', 'GoPay', has('gopay')],
+      ['shopee', 'SP', 'ShopeePay', has('shopeepay')],
+      ['dana', 'DA', 'DANA', list.includes('dana')],
+      ['va', 'VA', 'Transfer Bank (VA)', ['bca_va', 'bni_va', 'bri_va', 'permata_va', 'echannel'].some(has)],
+      ['idm', 'IM', 'Indomaret', has('indomaret')],
+      ['alfa', 'AF', 'Alfamart', has('alfamart')],
+    ].filter((x) => x[3]);
+    const box = document.createElement('div');
+    box.className = 'pay-legend';
+    box.innerHTML = `<b>Cara bayar:</b> ${items.map(([k, mark, name]) => `<span class="pay pay-${k}"><i>${mark}</i>${name}</span>`).join('')}`
+      + '<small>QRIS bisa di-scan pakai m-banking atau e-wallet apa saja (DANA, OVO, LinkAja, GoPay, ShopeePay). Indomaret/Alfamart: kamu dapat kode bayar, tunjukkan ke kasir dan bayar tunai. Berlian masuk otomatis setelah pembayaran dikonfirmasi (lewat toko bisa beberapa menit). Kode bayar berlaku sekitar 24 jam, lewat dari itu batal sendiri.</small>';
+    body.appendChild(box);
+  }
+
   realPay(order, pack) {
     const g = this.game;
     window.open(order.redirectUrl, '_blank', 'noopener');
     const body = $('shop-body');
-    body.innerHTML = `<p>Selesaikan pembayaran ${pack.label} (${rupiah(pack.price)}) di halaman Midtrans yang baru terbuka.</p><p class="note">Berlian masuk otomatis setelah pembayaran dikonfirmasi Midtrans.</p>`;
+    body.innerHTML = `<p>Selesaikan pembayaran ${pack.label} (${rupiah(pack.price)}) di halaman Midtrans yang baru terbuka.</p><p class="note">Berlian masuk otomatis setelah pembayaran dikonfirmasi Midtrans. Bayar di Indomaret/Alfamart? Simpan kode bayarnya, bayar di kasir (berlaku ~24 jam). Berlian masuk beberapa menit setelah bayar, walau game ditutup.</p>`;
     this.row(body, 'Halaman bayar tidak terbuka?', '', [['Buka lagi', false, () => window.open(order.redirectUrl, '_blank', 'noopener')], ['Tutup', false, () => this.closeShop()]]);
     let tries = 0;
     const poll = async () => {

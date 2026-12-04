@@ -42,7 +42,8 @@ export async function testCoGM(ok, { call, waitUp, startServer, googleToken, CLI
     const weaponItems = PREMIUM_ITEMS.filter((i) => i.permanent && (i.weapons || []).length).map((i) => i.id);
     ok(weaponItems.every((id) => pr.permanent.includes(id)), 'Co-GM owns every weapon');
     ok(pr.skins.length === WEAPON_SKINS.length && pr.costumes.length === COSTUMES.length, 'Co-GM owns every weapon skin + costume (computed, so future items too)');
-    ok(pr.shopFree === true && pr.berlian === 0 && pr.spent === 0, 'Co-GM: free shopping, but no Berlian balance or spend that counts');
+    ok(pr.shopFree === true && pr.unlimited === true && pr.berlian === 999999 && pr.cash === 999999 && pr.spent === 0, 'Co-GM: Koin + Berlian shown full (unlimited), free shopping, no spend that counts');
+    ok(!andi.j.profile.unlimited && andi.j.profile.berlian === 0, 'normal players never get the full wallet');
     let b = await call(base, 'POST', '/api/skin/wear', { weapon: WEAPON_SKINS[0].weapon, id: WEAPON_SKINS[WEAPON_SKINS.length - 1].weapon === WEAPON_SKINS[0].weapon ? WEAPON_SKINS[WEAPON_SKINS.length - 1].id : WEAPON_SKINS[0].id }, c1.j.token);
     ok(b.status === 200, 'Co-GM can wear any skin');
     b = await call(base, 'POST', '/api/costume/wear', { id: COSTUMES[COSTUMES.length - 1].id }, c1.j.token);
@@ -54,8 +55,20 @@ export async function testCoGM(ok, { call, waitUp, startServer, googleToken, CLI
     const koper = PREMIUM_ITEMS.find((i) => i.cash && !i.permanent);
     if (koper) {
       b = await call(base, 'POST', '/api/buy', { itemId: koper.id }, c1.j.token);
-      ok(b.status === 200 && b.j.profile.cash === cash0 + koper.cash && b.j.profile.berlian === 0, 'Koper Koin converts into the Co-GM\'s own Koin (Berlian not deducted)');
+      ok(b.status === 200 && b.j.profile.cash === 999999 && b.j.profile.berlian === 999999, 'Koper Koin for a Co-GM: wallet stays full (Berlian not deducted)');
     }
+    for (const sk of [WEAPON_SKINS[WEAPON_SKINS.length - 1]]) {
+      b = await call(base, 'POST', '/api/skin/buy', { id: sk.id, currency: 'berlian' }, c1.j.token);
+      ok(b.status === 409, 'Co-GM already owns the top skin (no Berlian needed)');
+    }
+    b = await call(base, 'POST', '/api/sync', { cash: 5 }, c1.j.token);
+    ok(b.status === 200 && b.j.profile.cash === 999999, 'Co-GM sync: spending on the phone never lowers the shown wallet');
+    b = await call(base, 'POST', '/api/garage/buy', { id: 'engine_1', cash: 0 }, c1.j.token);
+    ok(b.status === 200 && b.j.profile.cash === 999999, 'Co-GM buys a Koin garage mod free');
+    b = await call(base, 'POST', '/api/garage/buy', { id: 'neon_pink', cash: 0 }, c1.j.token);
+    ok(b.status === 200 && b.j.profile.berlian === 999999, 'Co-GM buys a Berlian garage mod free');
+    b = await call(base, 'POST', '/api/gang/create', { name: 'Geng Mod', tag: 'MOD', cash: 0 }, c1.j.token);
+    ok(b.status === 200, 'Co-GM creates a geng free (no Koin needed)');
     b = await call(base, 'POST', '/api/topup', { packageId: 'b1200' }, c1.j.token);
     ok(b.j.profile ? b.j.profile.title === 'cogm1' : true, 'top up never changes the Co-GM title');
     for (const route of ['/api/gift', '/api/transfer', '/api/trade', '/api/gang/donate']) {
@@ -132,6 +145,12 @@ export async function testCoGM(ok, { call, waitUp, startServer, googleToken, CLI
   ok(r.cash === 0 && /Co-GM/.test(r.why), 'PvP: a Co-GM kill takes no Koin from the victim');
   ok(so.pay(co, 5000, 'om') === 0 && co.cash === 50000, 'missions / jobs / heists / geng area pay a Co-GM no Koin');
   ok(so.pay(victim, 100, 'job') === 100, 'normal players still get paid');
+  const before = co.cash;
+  ok(so.reportCash(co, 99_000_000) === before && co.cash === before, 'Co-GM: a reported Koin value never changes the stored balance (up)');
+  ok(so.reportCash(co, 0) === before && co.cash === before, 'Co-GM: ... nor down');
+  const b0 = co.berlian;
+  ok(so.buyMod(co, 'neon_biru', NaN).ok && co.berlian === b0 && co.cash === before, 'Co-GM garage mod: nothing deducted from the stored balance');
+  ok(so.buyMod(victim, 'neon_biru', NaN).status === 402, 'normal player still needs Berlian for the mod');
   const ranked = so.boards ? JSON.stringify(so.boards(co)) : '';
   ok(!/"co"/.test(ranked) || !ranked, 'Co-GM not ranked (unit)');
 }

@@ -53,8 +53,15 @@ function drawStar(x, cx, cy, r, fill) {
   x.fill();
 }
 
-/** A small gold shield with a star (the GM mark). */
-function drawShield(x, cx, cy, r) {
+/** A four-point sparkle (Co-GM tag). */
+function drawSparkle(x, cx, cy, r, fill) {
+  x.beginPath();
+  for (let i = 0; i < 8; i++) { const a = (i * Math.PI) / 4; const rr = i % 2 ? r * 0.28 : r; x.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr); }
+  x.closePath(); x.fillStyle = fill; x.fill();
+}
+
+/** A small shield with a star: gold/dark-red for GM, silver/cyan for Co-GM. */
+function drawShield(x, cx, cy, r, body = '#ffcc33', star = '#8b0000') {
   x.beginPath();
   x.moveTo(cx - r * 0.8, cy - r * 0.85);
   x.lineTo(cx + r * 0.8, cy - r * 0.85);
@@ -62,9 +69,9 @@ function drawShield(x, cx, cy, r) {
   x.quadraticCurveTo(cx + r * 0.75, cy + r * 0.7, cx, cy + r);
   x.quadraticCurveTo(cx - r * 0.75, cy + r * 0.7, cx - r * 0.8, cy - r * 0.1);
   x.closePath();
-  x.fillStyle = '#ffcc33';
+  x.fillStyle = body;
   x.fill();
-  drawStar(x, cx, cy - r * 0.05, r * 0.5, '#8b0000');
+  drawStar(x, cx, cy - r * 0.05, r * 0.5, star);
 }
 
 /** Draw a name tag (and the gelar above it, if any) onto a canvas. phase animates the Mythic shimmer. */
@@ -78,7 +85,7 @@ export function drawTag(c, text, titleId, phase = 0) {
   const w = Math.min(250, x.measureText(text).width + 24);
   x.fillStyle = 'rgba(10,4,20,0.65)';
   x.fillRect(128 - w / 2, nameY - 33, w, 44);
-  x.fillStyle = t && t.gm ? '#ff6b6b' : '#7ff7e8';
+  x.fillStyle = t && t.gm ? '#ff6b6b' : t && t.cogm ? '#bffcf7' : '#7ff7e8';
   x.fillText(text, 128, nameY);
   if (t && t.gm) {
     // GM: dark-red plate with a gold + bright-red double edge, a slow dark-red pulse, a gold light
@@ -114,21 +121,44 @@ export function drawTag(c, text, titleId, phase = 0) {
     x.fillText(label, 128, top + 29);
     x.restore();
   } else if (t && t.cogm) {
-    // Co-GM (moderator): teal plate, double edge and a small round badge. Static, plainer than GM.
+    // Co-GM (Bos 23:51 WIB): clearly above MYTHIC, a notch below GM. Teal->cyan gradient plate, silver-white
+    // light sweep, a silver shield with a cyan star, soft cyan pulse and small twinkling sparkles.
+    // (GM keeps the top: bigger dark-red plate, gold sweep, gold double edge, two gold shields.)
     x.font = 'bold 23px sans-serif';
     const label = t.name.toUpperCase();
-    const tw = x.measureText(label).width + 44;
+    const tw = x.measureText(label).width + 52;
     const left = 128 - tw / 2;
+    const top = 9; const hgt = 34;
+    const plate = () => { x.beginPath(); x.roundRect ? x.roundRect(left, top, tw, hgt, 8) : x.rect(left, top, tw, hgt); };
     x.save();
-    x.fillStyle = 'rgba(4,28,30,0.85)';
-    x.beginPath(); x.roundRect ? x.roundRect(left, 10, tw, 32, 8) : x.rect(left, 10, tw, 32); x.fill();
-    x.lineWidth = 2; x.strokeStyle = t.color; x.stroke();
+    x.shadowColor = '#2ff7ea';
+    x.shadowBlur = 8 + 5 * Math.sin(phase * 1.8);
+    const bg = x.createLinearGradient(left, 0, left + tw, 0);
+    bg.addColorStop(0, '#05403f'); bg.addColorStop(0.5, '#0b8f8a'); bg.addColorStop(1, '#05403f');
+    x.fillStyle = bg; plate(); x.fill();
+    x.shadowBlur = 0;
+    x.save();
+    plate(); x.clip();
+    const sweep = left + ((phase * 75) % (tw + 80)) - 40;
+    const gr = x.createLinearGradient(sweep - 24, 0, sweep + 24, 0);
+    gr.addColorStop(0, 'rgba(240,255,255,0)'); gr.addColorStop(0.5, 'rgba(240,255,255,0.5)'); gr.addColorStop(1, 'rgba(240,255,255,0)');
+    x.fillStyle = gr; x.fillRect(left, top, tw, hgt);
+    x.restore();
+    x.lineWidth = 2.5; x.strokeStyle = '#d8e6ea'; plate(); x.stroke();
     x.lineWidth = 1; x.strokeStyle = t.edge;
-    x.beginPath(); x.roundRect ? x.roundRect(left + 3, 13, tw - 6, 26, 6) : x.rect(left + 3, 13, tw - 6, 26); x.stroke();
-    x.fillStyle = t.color; x.beginPath(); x.arc(left + 17, 26, 8, 0, Math.PI * 2); x.fill();
-    x.fillStyle = '#04201f'; x.font = 'bold 11px sans-serif'; x.fillText('M', left + 17, 30);
-    x.font = 'bold 23px sans-serif'; x.fillStyle = '#e6fffd';
-    x.fillText(label, 128 + 10, 35);
+    x.beginPath(); x.roundRect ? x.roundRect(left + 3, top + 3, tw - 6, hgt - 6, 6) : x.rect(left + 3, top + 3, tw - 6, hgt - 6); x.stroke();
+    drawShield(x, left + 17, top + hgt / 2, 10, '#d8e6ea', '#0fb8b0');
+    // sparkles that twinkle at the plate's corners
+    for (let i = 0; i < 4; i++) {
+      const a = 0.5 + 0.5 * Math.sin(phase * 3 + i * 1.7);
+      if (a < 0.25) continue;
+      const sx = i % 2 ? left + tw - 4 : left + 4; const sy = i < 2 ? top + 2 : top + hgt - 2;
+      x.globalAlpha = a; drawSparkle(x, sx + (i % 2 ? 3 : -3), sy, 4 + 2 * a, '#f2ffff');
+    }
+    x.globalAlpha = 1;
+    x.font = 'bold 23px sans-serif'; x.fillStyle = '#f2ffff';
+    x.shadowColor = '#000'; x.shadowBlur = 3;
+    x.fillText(label, 128 + 12, top + 25);
     x.restore();
   } else if (t && t.plain) {
     // NEWBIE: just grey text, no plate border, no glow, no icon (plainer than ELITE on purpose)
@@ -190,7 +220,7 @@ function nameTag(text, titleId) {
 function animateTag(tag, dt) {
   const u = tag.userData;
   const t = findTitle(u.title);
-  if (!t || !(t.crown || t.gm || t.aura)) return;
+  if (!t || !(t.crown || t.gm || t.aura || t.cogm)) return;
   u.phase += dt;
   u.acc = (u.acc || 0) + dt;
   if (u.acc < 0.08) return;
@@ -329,6 +359,7 @@ export class Online {
       const j = await r.json();
       this.available = !!j.online;
       this.topupMode = j.topup;
+      this.payments = Array.isArray(j.payments) ? j.payments : [];
       this.loginMode = j.login || 'guest';
       this.probed = true;
       this.googleClientId = j.googleClientId || null;
@@ -352,6 +383,7 @@ export class Online {
   forget() {
     this.token = null;
     this.profile = null;
+    if (this.game && this.game.syncUnlimited) this.game.syncUnlimited(); // Co-GM logged out: back to the phone's own Koin
     try { localStorage.removeItem(TOKEN_KEY); } catch { /* */ }
   }
 
@@ -438,6 +470,7 @@ export class Online {
     const oldLook = this.profile ? JSON.stringify(this.profile.look || null) : '';
     const oldSkins = this.profile ? JSON.stringify(this.profile.skinOn || {}) : '';
     this.profile = p;
+    this.game.syncUnlimited();
     const pl = this.game.player;
     if (pl && p && p.look && JSON.stringify(p.look) !== oldLook) { pl.body.setAppearance(p.look); saveLocalAppearance(p.look); }
     if (pl && p && (p.costume || null) !== (oldCostume ?? null)) pl.body.setCostume(findCostume(p.costume));
@@ -588,6 +621,8 @@ export class Online {
   /** Co-GM number (1..5) from the server's profile, 0 for everyone else. Moderation only. */
   /** GM / Co-GM: the server doesn't charge them in the shop. */
   get shopFree() { return this.gm || !!(this.profile && this.profile.shopFree); }
+  /** Co-GM: Koin and Berlian always full, for their own shopping only (the server never stores or moves it). */
+  get unlimited() { return !!(this.profile && this.profile.unlimited); }
   get coGm() { return this.profile && !this.profile.gm ? Number(this.profile.coGm) || 0 : 0; }
 
   /** Our own name tag + gelar, shown above our head while we're in an online room. */

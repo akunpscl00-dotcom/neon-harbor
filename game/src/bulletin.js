@@ -2,6 +2,18 @@
 // (and any time from the title screen). Add a new entry on top for every update.
 export const BULLETIN = [
   {
+    version: '1.4.2',
+    date: '2026-12-05',
+    title: 'Cara Bayar Baru & Perbaikan Co-GM',
+    changes: [
+      'Top Up sekarang bisa bayar di Indomaret dan Alfamart: dapat kode bayar, tunjukkan ke kasir, bayar tunai. Berlian masuk otomatis beberapa menit setelah bayar.',
+      'Daftar cara bayar tampil di layar Top Up: Scan QRIS (bisa pakai DANA, OVO, LinkAja, m-banking), GoPay, ShopeePay, Transfer Bank (VA), Indomaret, Alfamart.',
+      'Kode bayar / halaman bayar berlaku sekitar 24 jam. Kalau lewat, pesanan batal sendiri dan tidak ada yang terpotong.',
+      'Co-GM: Koin dan Berlian sekarang tampil penuh (\u221e) dan bisa dipakai belanja untuk diri sendiri, termasuk makanan, peluru, garasi dan bikin geng. Tetap tidak bisa diberikan ke pemain lain.',
+      'Gelar Co-GM1 sampai Co-GM5 sekarang lebih keren dari MYTHIC: plat tosca bercahaya, kilau perak berjalan, perisai bintang dan kilauan kecil. GM tetap yang paling atas.',
+    ],
+  },
+  {
     version: '1.4.1',
     date: '2026-12-04',
     title: 'Pilih Karakter, Panduan Misi & Senjata Baru',

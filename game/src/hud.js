@@ -46,7 +46,7 @@ export class Hud {
   }
 
   berlian(online) {
-    $('ui-berlian-n').textContent = online.berlian.toLocaleString('id-ID');
+    $('ui-berlian-n').textContent = online.unlimited ? '\u221e' : online.berlian.toLocaleString('id-ID');
     this.online(online);
   }
 
@@ -65,6 +65,7 @@ export class Hud {
       el.className = mine ? 'me' : '';
       const b = document.createElement('b');
       if (gm) b.className = 'gm-name';
+      else if (typeof title === 'string' && /^cogm[1-5]$/.test(title)) b.className = 'cogm-name';
       b.textContent = `${from}: `;
       if (badge) el.append(badge);
       el.append(b, document.createTextNode(text));
@@ -210,7 +211,7 @@ export class Hud {
     const p = g.player;
     this.shownMoney += (g.money - this.shownMoney) * Math.min(1, dt * 6);
     if (Math.abs(g.money - this.shownMoney) < 1) this.shownMoney = g.money;
-    $('hud-money').textContent = `${Math.round(this.shownMoney).toLocaleString('id-ID')} Koin`;
+    $('hud-money').textContent = g.online && g.online.unlimited ? '\u221e Koin' : `${Math.round(this.shownMoney).toLocaleString('id-ID')} Koin`;
     $('hud-clock').textContent = clockText(g.clock);
     const heat = g.police.level;
     let stars = '';

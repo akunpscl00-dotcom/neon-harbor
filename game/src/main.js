@@ -136,7 +136,20 @@ class Game {
     this.setMode('play');
   }
 
+  /** Co-GM wallet: show full Koin while logged in as Co-GM; keep the phone's own Koin aside for the offline save. */
+  syncUnlimited() {
+    const on = !!(this.online && this.online.unlimited);
+    if (on) {
+      if (this.moneyHold == null) this.moneyHold = this.money;
+      this.money = (this.online.profile && this.online.profile.cash) || 999999;
+    } else if (this.moneyHold != null) {
+      this.money = this.moneyHold;
+      this.moneyHold = null;
+    }
+  }
+
   addMoney(amount) {
+    if (this.online && this.online.unlimited) { this.syncUnlimited(); if (amount > 0) this.hud.feed(`+${amount.toLocaleString('id-ID')} Koin`); return; }
     this.money = Math.max(0, this.money + amount);
     if (amount > 0) this.hud.feed(`+${amount.toLocaleString('id-ID')} Koin`);
   }
@@ -263,6 +276,8 @@ class Game {
   /** Bring in what the online account owns: houses and permanent Berlian items. */
   applyOnlineProfile() {
     const prof = this.online && this.online.profile;
+    this.moneyHold = null; // a fresh/continued game: its own Koin is the one to keep aside
+    this.syncUnlimited();
     if (prof) {
       for (const h of prof.houses) this.houses.add(h);
       for (const id of prof.permanent) { const it = findPremium(id); this.applyItem(it, true); if (it && it.car) this.cars.add(it.car); }

@@ -85,6 +85,7 @@ export function createSocial({ db, persist, isGM, isCoGM = () => 0, notifyPlayer
   }
   /** Apply a cash value reported by the phone. Returns the accepted value. */
   function reportCash(p, cash, now = nowFn()) {
+    if (isCoGM(p)) return p.cash; // Co-GM: the phone shows full Koin; the stored balance never moves from reports
     if (!Number.isFinite(cash) || cash < 0) return p.cash;
     cash = Math.floor(Math.min(cash, 100_000_000));
     if (isGM(p) || cash <= p.cash) { p.cash = cash; return p.cash; }
@@ -654,7 +655,9 @@ export function createSocial({ db, persist, isGM, isCoGM = () => 0, notifyPlayer
     if (!m) return { status: 404, error: 'modif tidak ada' };
     if (ownsMod(p, id)) return { status: 409, error: 'sudah punya' };
     if (m.needs && !ownsMod(p, m.needs)) return { status: 409, error: `butuh ${findMod(m.needs).name} dulu` };
-    if (modCurrency(m) === 'berlian') {
+    if (isCoGM(p)) {
+      // Co-GM: garage mods are free for their own car (nothing deducted, nothing counted)
+    } else if (modCurrency(m) === 'berlian') {
       if (p.berlian < m.berlian) return { status: 402, error: 'Berlian kurang' };
       p.berlian -= m.berlian;
     } else {
@@ -740,7 +743,7 @@ export function createSocial({ db, persist, isGM, isCoGM = () => 0, notifyPlayer
     if (name.length < 3 || tag.length < 2) return { status: 400, error: 'nama min 3 huruf, tag 2-4 huruf/angka' };
     if (filterChat(`${name} ${tag}`).hit) return { status: 400, error: 'nama/tag mengandung kata kasar' };
     if (Object.values(db.gangs).some((g) => g.name.toLowerCase() === name.toLowerCase() || g.tag === tag)) return { status: 409, error: 'nama atau tag sudah dipakai' };
-    if (!isGM(p)) {
+    if (!isGM(p) && !isCoGM(p)) {
       if (Number.isFinite(cash)) reportCash(p, cash);
       if (p.cash < GANG.createCost) return { status: 402, error: `Bikin geng butuh ${GANG.createCost.toLocaleString('id-ID')} Koin` };
       p.cash -= GANG.createCost;

@@ -57,7 +57,13 @@ const EMAIL = createEmailAuth();
 const verifyGoogle = makeGoogleVerifier({ clientId: GOOGLE_CLIENT_ID, ...(process.env.GOOGLE_JWKS_URL ? { jwksUrl: process.env.GOOGLE_JWKS_URL } : {}) });
 // payment methods shown on the Midtrans page: QRIS (any bank / e-wallet app), GoPay, ShopeePay, bank VAs.
 // Midtrans only shows the ones activated on the merchant account.
-const ENABLED_PAYMENTS = ['other_qris', 'gopay', 'shopeepay', 'bca_va', 'bni_va', 'bri_va', 'permata_va', 'echannel'];
+// v1.4.2 (Bos 23:53): + Indomaret / Alfamart counters (pay cash at the cashier with a code). DANA's own channel only when
+// MIDTRANS_DANA=1 (it has to be activated on the Midtrans account first); DANA users can always pay by scanning QRIS.
+// Google Play billing is NOT possible here: this is a web game (Play Billing needs an Android app on Play Store).
+export const ENABLED_PAYMENTS = ['other_qris', 'gopay', 'shopeepay', ...(process.env.MIDTRANS_DANA === '1' ? ['dana'] : []), 'bca_va', 'bni_va', 'bri_va', 'permata_va', 'echannel', 'indomaret', 'alfamart'];
+/** Snap payment page + codes (VA numbers, store codes) stay valid this long; unpaid orders are closed after it. */
+const TOPUP_EXPIRY_HOURS = Math.max(1, Math.min(72, Number(process.env.TOPUP_EXPIRY_HOURS) || 24));
+const CLOSED = ['deny', 'cancel', 'expire', 'failure'];
 const envList = (v) => String(v || '').split(',').map((x) => x.trim()).filter(Boolean);
 const GM_EMAILS = new Set(envList(process.env.GM_EMAILS).map((e) => e.toLowerCase()));
 const GM_SUBS = new Set(envList(process.env.GM_SUBS));
@@ -114,6 +120,8 @@ const coGmNo = (p) => {
 };
 /** GM or Co-GM: owns every weapon, weapon skin and costume (computed, so future items too). */
 const ownsAll = (p) => isGM(p) || coGmNo(p) > 0;
+/** What a Co-GM sees as their Koin and Berlian: always full, for their own shopping only (never stored, never transferable). */
+export const CO_GM_FUNDS = 999_999;
 const WEAPON_ITEMS = () => PREMIUM_ITEMS.filter((i) => i.permanent && (i.weapons || []).length).map((i) => i.id);
 for (const p of Object.values(db.players)) p.spent = 0;
 for (const o of Object.values(db.orders)) {
@@ -207,6 +215,10 @@ function publicProfile(p) {
     prof.skins = WEAPON_SKINS.map((x) => x.id);
     prof.shopFree = true;
     prof.spent = 0;
+    // Koin & Berlian always look full (Bos 23:39 WIB): spending never lowers them and the stored balance is untouched
+    prof.cash = CO_GM_FUNDS;
+    prof.berlian = CO_GM_FUNDS;
+    prof.unlimited = true;
   }
   return prof;
 }
@@ -365,6 +377,18 @@ function safeEqualHex(a, b) {
 
 const isPaid = (n) => n.transaction_status === 'settlement' || (n.transaction_status === 'capture' && (n.fraud_status || 'accept') === 'accept');
 
+/** Close an unpaid order once its code/page has expired (+1 h grace for late notifications). A late real payment
+ *  still credits: the notification is verified with Midtrans' own status API first. */
+function closeIfStale(order, now = Date.now()) {
+  if (order.status !== 'pending' || !order.expiresAt) return false;
+  if (now < Date.parse(order.expiresAt) + 3600_000) return false;
+  order.status = 'expire';
+  order.closedAt = new Date(now).toISOString();
+  persist();
+  return true;
+}
+setInterval(() => { for (const o of Object.values(db.orders)) closeIfStale(o); }, 15 * 60_000).unref();
+
 async function handleNotification(req, res) {
   let n;
   try { n = await readJson(req); } catch { send(res, 400, { error: 'bad body' }); return; }
@@ -391,8 +415,9 @@ async function handleNotification(req, res) {
     }
   }
   if (isPaid(state)) creditOrder(order, 'midtrans');
-  else if (['deny', 'cancel', 'expire', 'failure'].includes(state.transaction_status) && order.status !== 'paid') { order.status = state.transaction_status; persist(); }
-  else if (order.status !== 'paid') { order.status = state.transaction_status || 'pending'; persist(); }
+  else if (CLOSED.includes(state.transaction_status) && order.status !== 'paid') { order.status = state.transaction_status; order.closedAt = new Date().toISOString(); persist(); }
+  // pending (e.g. Indomaret/Alfamart code made, not paid yet): no Berlian; a closed order never re-opens
+  else if (order.status !== 'paid' && !CLOSED.includes(order.status)) { order.status = 'pending'; if (state.payment_type) order.paymentType = String(state.payment_type).slice(0, 30); persist(); }
   send(res, 200, { ok: true, status: order.status });
 }
 
@@ -401,7 +426,7 @@ async function createTopup(p, body, req, res) {
   if (!pack) { send(res, 400, { error: 'paket tidak ada' }); return; }
   if (limited(`topup:${p.id}`, 10, 60_000)) { send(res, 429, { error: 'terlalu sering, coba lagi sebentar' }); return; }
   const orderId = `NH-${Date.now().toString(36)}-${crypto.randomBytes(4).toString('hex')}`;
-  const order = { orderId, playerId: p.id, packageId: pack.id, berlian: pack.berlian, amount: pack.price, status: 'pending', createdAt: new Date().toISOString() };
+  const order = { orderId, playerId: p.id, packageId: pack.id, berlian: pack.berlian, amount: pack.price, status: 'pending', createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + TOPUP_EXPIRY_HOURS * 3600_000).toISOString() };
   if (SERVER_KEY) {
     try {
       const r = await fetch(SNAP_URL, {
@@ -412,6 +437,7 @@ async function createTopup(p, body, req, res) {
           item_details: [{ id: pack.id, price: pack.price, quantity: 1, name: `Neon Harbor ${pack.label}` }],
           customer_details: { first_name: p.name },
           enabled_payments: ENABLED_PAYMENTS,
+          expiry: { unit: 'hour', duration: TOPUP_EXPIRY_HOURS },
         }),
       });
       const j = await r.json();
@@ -563,7 +589,7 @@ async function api(req, res, url) {
   const route = `${req.method} ${url.pathname}`;
   if (req.method === 'OPTIONS') { send(res, 204, ''); return; }
   if (route === 'GET /api/health' || route === 'GET /healthz') {
-    send(res, 200, { ok: true, maintenance: maintenance(), online: LOGIN_MODE !== 'off', login: LOGIN_MODE, email: EMAIL.mode !== 'off' && LOGIN_MODE !== 'off' ? 'on' : 'off', googleClientId: GOOGLE_CLIENT_ID || null, topup: SERVER_KEY ? (IS_PRODUCTION ? 'midtrans' : 'midtrans-sandbox') : DEMO_ALLOWED ? 'demo' : 'off', players: clients.size });
+    send(res, 200, { ok: true, maintenance: maintenance(), online: LOGIN_MODE !== 'off', login: LOGIN_MODE, email: EMAIL.mode !== 'off' && LOGIN_MODE !== 'off' ? 'on' : 'off', googleClientId: GOOGLE_CLIENT_ID || null, topup: SERVER_KEY ? (IS_PRODUCTION ? 'midtrans' : 'midtrans-sandbox') : DEMO_ALLOWED ? 'demo' : 'off', payments: ENABLED_PAYMENTS, players: clients.size });
     return;
   }
   if (route === 'GET /api/catalog') { send(res, 200, { houses: HOUSES, premium: PREMIUM_ITEMS, packages: TOPUP_PACKAGES, titles: TITLES, costumes: COSTUMES, skins: WEAPON_SKINS, promo: FIRST_TOPUP_PROMO, regularBonus: REGULAR_TOPUP_BONUS.map((r) => ({ ...r, max: Number.isFinite(r.max) ? r.max : null })) }); return; }
@@ -847,6 +873,7 @@ async function api(req, res, url) {
     const order = db.orders[body.orderId];
     if (!order || order.playerId !== p.id) { send(res, 404, { error: 'order tidak ada' }); return; }
     if (order.mode !== 'demo' || !DEMO_ALLOWED) { send(res, 403, { error: 'bukan order demo' }); return; }
+    if (closeIfStale(order) || CLOSED.includes(order.status)) { send(res, 410, { error: 'order sudah kedaluwarsa', status: order.status }); return; }
     creditOrder(order, 'demo');
     send(res, 200, { profile: publicProfile(p), status: order.status });
     return;
@@ -855,7 +882,8 @@ async function api(req, res, url) {
   if (m) {
     const order = db.orders[m[1]];
     if (!order || order.playerId !== p.id) { send(res, 404, { error: 'order tidak ada' }); return; }
-    send(res, 200, { status: order.status, berlian: order.berlian, profile: publicProfile(p) });
+    closeIfStale(order);
+    send(res, 200, { status: order.status, berlian: order.berlian, expiresAt: order.expiresAt || null, paymentType: order.paymentType || null, profile: publicProfile(p) });
     return;
   }
   send(res, 404, { error: 'not found' });

@@ -351,8 +351,18 @@ html.touch #title-lang { top: 8px; right: 8px; } html.touch #title-lang button {
   #charpick .cp-opts { width: 100%; }
 }
 /* Co-GM moderators: teal, double edge, small round badge, no animation (plainer than GM) */
-.gelar-cogm { position: relative; padding-left: 18px; color: #e6fffd; background: #062a2a; border: 2px solid #19c9c0; outline: 1px solid #8ff8f0; outline-offset: -4px; }
-.gelar-cogm::before { content: 'M'; position: absolute; left: 3px; top: 50%; transform: translateY(-50%); width: 12px; height: 12px; border-radius: 50%; background: #19c9c0; color: #04201f; font-size: 8px; line-height: 12px; text-align: center; font-weight: 900; }
+.gelar-cogm { position: relative; padding-left: 18px; color: #f2ffff; overflow: hidden; border: 2px solid #d8e6ea;
+  background: linear-gradient(100deg, #05403f 0%, #0b8f8a 40%, #e8ffff 50%, #0b8f8a 60%, #05403f 100%) 0 0 / 300% 100%;
+  outline: 1px solid #8ff8f0; outline-offset: -4px; text-shadow: 0 0 3px #000, 0 0 2px #000;
+  animation: cogm-sweep 3s linear infinite, cogm-pulse 2.4s ease-in-out infinite; box-shadow: 0 0 7px #2ff7ea99; }
+.gelar-cogm::before { content: ''; position: absolute; left: 4px; top: 50%; width: 10px; height: 11px; transform: translateY(-50%);
+  background: radial-gradient(circle at 50% 45%, #0fb8b0 0 24%, transparent 26%), #d8e6ea;
+  clip-path: polygon(0 0, 100% 0, 100% 45%, 50% 100%, 0 45%); }
+.gelar-cogm::after { content: '\2726'; position: absolute; right: 1px; top: -3px; font-size: 8px; color: #f2ffff; animation: cogm-twinkle 1.6s ease-in-out infinite; }
+@keyframes cogm-sweep { from { background-position: 100% 0; } to { background-position: -200% 0; } }
+@keyframes cogm-pulse { 50% { box-shadow: 0 0 13px #2ff7ea, 0 0 3px #f2ffff; } }
+@keyframes cogm-twinkle { 50% { opacity: 0.2; } }
+#chat-log b.cogm-name { color: #3ff3e6; text-shadow: 0 0 6px #2ff7ea88, 0 0 1px #fff; }
 /* Panduan Misi (guide.js, 1.4.1) */
 #ui-guide { border-color: #ffd23f !important; color: #ffd23f !important; }
 #ui-guide .g-ico { display: inline-flex; width: 18px; height: 18px; border-radius: 50%; background: #ffd23f; color: #1a0b24; align-items: center; justify-content: center; font-size: 13px; }
@@ -431,3 +441,11 @@ html.touch .guide .g-foot { margin-top: 6px; }
 .skin-preview { display: block; max-width: 100%; }
 .shop-tabs.skin-weapons { flex-wrap: wrap; }
 .shop-tabs.skin-weapons button { padding: 4px 8px; font-size: 12px; }
+
+/* v1.4.2 top-up: payment methods (plain text marks, no brand logos) */
+.pay-legend { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 10px; font-size: 13px; }
+.pay-legend small { flex-basis: 100%; opacity: 0.8; line-height: 1.35; }
+.pay-legend .pay { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px 3px 3px; border: 1px solid #ffffff33; border-radius: 12px; background: #0c0818cc; }
+.pay-legend .pay i { font-style: normal; font-weight: 900; font-size: 10px; width: 20px; height: 20px; line-height: 20px; text-align: center; border-radius: 50%; background: #4ff3ff; color: #04131a; }
+.pay-legend .pay-gopay i { background: #19c37d; } .pay-legend .pay-shopee i { background: #ff6a2b; } .pay-legend .pay-dana i { background: #2d8cff; color: #fff; }
+.pay-legend .pay-va i { background: #c9d2ff; } .pay-legend .pay-idm i { background: #ffd23f; } .pay-legend .pay-alfa i { background: #ff4d4d; color: #fff; }

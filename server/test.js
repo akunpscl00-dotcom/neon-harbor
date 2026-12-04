@@ -128,6 +128,36 @@ async function testMidtrans() {
     // someone else's token cannot read the order
     const other = await call(base, 'POST', '/api/guest', { name: 'Lain' });
     ok((await call(base, 'GET', `/api/topup/${orderId}`, null, other.j.token)).status === 404, "other players can't see the order");
+    // v1.4.2: Indomaret / Alfamart + expiry; pending never grants, expired is closed and stays closed
+    ok(['indomaret', 'alfamart', 'shopeepay'].every((x) => ep.includes(x)) && !ep.includes('dana'), `Snap asks for Indomaret + Alfamart; DANA channel off unless MIDTRANS_DANA=1 (${ep.join(',')})`);
+    ok(lastSnapBody.expiry && lastSnapBody.expiry.unit === 'hour' && lastSnapBody.expiry.duration === 24, 'Snap expiry = 24 hours (store codes / VA)');
+    const hz = await waitUp(base);
+    ok(Array.isArray(hz.payments) && hz.payments.includes('indomaret'), 'healthz lists the payment methods for the top-up screen');
+    const tk2 = (await call(base, 'POST', '/api/guest', { name: 'Kasir' })).j.token;
+    const sig = (id, code, gross) => sha512(`${id}${code}${gross}${FAKE_KEY}`);
+    const t2 = await call(base, 'POST', '/api/topup', { packageId: 'b100' }, tk2);
+    const id2 = t2.j.orderId;
+    const b0 = (await call(base, 'GET', '/api/me', null, tk2)).j.profile.berlian;
+    mockState[id2].status = 'pending';
+    r = await call(base, 'POST', '/api/midtrans/notification', { order_id: id2, status_code: '201', gross_amount: '10000.00', transaction_status: 'pending', payment_type: 'cstore', signature_key: sig(id2, '201', '10000.00') });
+    let s2 = await call(base, 'GET', `/api/topup/${id2}`, null, tk2);
+    ok(r.status === 200 && s2.j.status === 'pending' && s2.j.profile.berlian === b0, 'cstore pending (code made, not paid at the cashier yet): no Berlian');
+    mockState[id2].status = 'expire';
+    r = await call(base, 'POST', '/api/midtrans/notification', { order_id: id2, status_code: '202', gross_amount: '10000.00', transaction_status: 'expire', signature_key: sig(id2, '202', '10000.00') });
+    s2 = await call(base, 'GET', `/api/topup/${id2}`, null, tk2);
+    ok(r.status === 200 && s2.j.status === 'expire' && s2.j.profile.berlian === b0, 'expired code: order closed, no Berlian');
+    mockState[id2].status = 'pending';
+    await call(base, 'POST', '/api/midtrans/notification', { order_id: id2, status_code: '201', gross_amount: '10000.00', transaction_status: 'pending', signature_key: sig(id2, '201', '10000.00') });
+    s2 = await call(base, 'GET', `/api/topup/${id2}`, null, tk2);
+    ok(s2.j.status === 'expire', 'a late pending notification never re-opens a closed order');
+    const t3 = await call(base, 'POST', '/api/topup', { packageId: 'b100' }, tk2);
+    const id3 = t3.j.orderId;
+    mockState[id3].status = 'pending';
+    await call(base, 'POST', '/api/midtrans/notification', { order_id: id3, status_code: '201', gross_amount: '10000.00', transaction_status: 'pending', payment_type: 'cstore', signature_key: sig(id3, '201', '10000.00') });
+    mockState[id3].status = 'settlement';
+    r = await call(base, 'POST', '/api/midtrans/notification', { order_id: id3, status_code: '200', gross_amount: '10000.00', transaction_status: 'settlement', signature_key: sig(id3, '200', '10000.00') });
+    s2 = await call(base, 'GET', `/api/topup/${id3}`, null, tk2);
+    ok(s2.j.status === 'paid' && s2.j.profile.berlian > b0, `paid at the cashier: pending -> settlement credits Berlian (${b0} -> ${s2.j.profile.berlian})`);
     // shop
     let b = await call(base, 'POST', '/api/buy', { itemId: 'w_uzi', currency: 'berlian' }, tok);
     ok(b.status === 200 && b.j.profile.berlian === 458 && b.j.profile.permanent.includes('w_uzi'), 'buy Uzi for 120 Berlian (578 -> 458)');
