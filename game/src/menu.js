@@ -41,6 +41,7 @@ const CONTROLS = [
   ['B', 'Toko: Koin, Berlian, Makanan, Rumah & Mobil, Top Up'],
   ['J', 'Panel Event (login 7 hari, Berburu, Natal & Tahun Baru, GM)'],
   ['K', 'Kerja, Rampok Bank & Misi Harian'],
+  ['N', 'Panduan Misi: langkah berikutnya & semua misi (mudah ke sulit)'],
   ['G', 'Teman & Geng (lapor pemain, gabung room teman)'],
   ['/g pesan', 'Chat ke geng saja'],
   ['T / Enter', 'Chat (saat Main Online)'],

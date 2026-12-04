@@ -229,6 +229,7 @@ function extraProfile(p, gm) {
     carMods: p.carMods || {},
     gang: p.gang && db.gangs && db.gangs[p.gang] ? { id: p.gang, tag: db.gangs[p.gang].tag, name: db.gangs[p.gang].name, leader: db.gangs[p.gang].leader === p.id } : null,
     omLevel: p.om || 0,
+    guide: { auto: !(p.guide && p.guide.auto === false), tour: !!(p.guide && p.guide.tour) }, // Panduan Misi: show on entering? first-time walkthrough done?
     playMin: Math.floor((p.playSec || 0) / 60),
     newbie: !gm && (p.playSec || 0) < PVP.newbieMin * 60,
     heistReadyIn: Math.max(0, (p.heistAt || 0) + HEIST.cooldownMin * 60_000 - Date.now()),
@@ -633,6 +634,13 @@ async function api(req, res, url) {
   }
 
   if (route === 'GET /api/me') { send(res, 200, { profile: publicProfile(p) }); return; }
+  // Panduan Misi (guide) display state per account: auto-open on entering the game, walkthrough done
+  if (route === 'POST /api/guide') {
+    p.guide = { auto: body.auto == null ? !(p.guide && p.guide.auto === false) : body.auto !== false, tour: body.tour == null ? !!(p.guide && p.guide.tour) : !!body.tour };
+    persist();
+    send(res, 200, { guide: publicProfile(p).guide });
+    return;
+  }
   if (route === 'POST /api/name') { p.name = cleanName(body.name); persist(); send(res, 200, { profile: publicProfile(p) }); return; }
   if (route === 'POST /api/sync') {
     // in-game cash is earned by the game running on the phone, so it is reported by the client

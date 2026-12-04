@@ -653,6 +653,14 @@ async function testEvents() {
     ok(r.status === 403, 'cannot wear a costume you do not own');
     r = await call(base, 'POST', '/api/costume/wear', { id: 'neon_ronin' }, e);
     ok(r.status === 200 && r.j.profile.costume === 'neon_ronin', 'wear Neon Ronin');
+    // Panduan Misi: dismiss state saved per account
+    r = await call(base, 'GET', '/api/me', null, e);
+    ok(r.j.profile.guide && r.j.profile.guide.auto === true && r.j.profile.guide.tour === false, 'new account: Panduan Misi opens on entering, walkthrough not done yet');
+    r = await call(base, 'POST', '/api/guide', { auto: false, tour: true }, e);
+    ok(r.status === 200 && r.j.guide.auto === false && r.j.guide.tour === true, 'guide: hide on entering + walkthrough done saved');
+    r = await call(base, 'POST', '/api/guide', { auto: true }, e);
+    const gMe = (await call(base, 'GET', '/api/me', null, e)).j.profile.guide;
+    ok(gMe.auto === true && gMe.tour === true, 'guide: partial update keeps the other flag (per account, on the server)');
     // login 7 days: one claim per WIB day
     await call(base, 'POST', '/api/dev/clock', { at: '2026-12-05T08:00:00+07:00' });
     r = await call(base, 'POST', '/api/events/login', {}, a);

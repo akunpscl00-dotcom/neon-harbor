@@ -1,7 +1,7 @@
 // v1.4.0 unit tests: Misi Online (50 missions) + wilayah geng, on server/social.js with an in-memory db. Called from server/test.js.
 import { createSocial } from './social.js';
 import { SPOTS, JOBS, HEIST, KILL_REWARDS, jobPay, SAFE_ZONES } from '../game/src/jobs.js';
-import { ONLINE_MISSIONS, OM_COUNT, OM_MILESTONE, findOM, omFixedBase, omMinSec, GANG_AREA, AREA_FORBIDDEN, areaFits } from '../game/src/onlinemissions.js';
+import { ONLINE_MISSIONS, OM_COUNT, OM_MILESTONE, OM_TIERS, OM_LEVEL_FEE, OM_BOUNTY, findOM, omTier, omFixedBase, omMinSec, omReward, omRewardRange, omWhere, GANG_AREA, AREA_FORBIDDEN, areaFits } from '../game/src/onlinemissions.js';
 
 export async function testOM(ok) {
   console.log('--- v1.4.0: Misi Online + wilayah geng (unit)');
@@ -27,7 +27,25 @@ export async function testOM(ok) {
   const kinds = new Set(ONLINE_MISSIONS.map((m) => m.kind));
   ok(['job', 'heist', 'geng', 'thugs', 'escape', 'combo'].every((k) => kinds.has(k)), 'mission types: job, heist, geng, thugs, escape, combo');
   ok(ONLINE_MISSIONS.every((m) => m.name && m.brief && m.limitSec > 0), 'every mission has a name, Indonesian brief and timer');
-  ok(ONLINE_MISSIONS.filter((m) => m.kind === 'heist').every((m) => m.level >= 10), 'rampok bank missions start at level 10');
+  ok(ONLINE_MISSIONS.filter((m) => m.kind === 'heist').every((m) => m.level >= 20 && m.level <= 35), 'rampok bank missions are pekerjaan kotor (levels 20-35)');
+  // ---- order: easiest first (Bos 4 Des 19:27): jobs -> pekerjaan kotor -> perang geng
+  const lv = (a, b) => ONLINE_MISSIONS.filter((m) => m.level >= a && m.level <= b);
+  const hasGeng = (m) => m.kind === 'geng' || (m.kind === 'combo' && m.steps.some((x) => x.kind === 'geng'));
+  ok(lv(1, 15).every((m) => m.kind === 'job'), 'levels 1-15 are honest jobs only (Kerja, Mudah)');
+  ok(['pelayan', 'valet', 'ojek', 'taksi', 'ambulans'].every((j, i) => findOM(i + 1).job === j), 'first five missions: pelayan, valet, ojek, taksi, ambulans');
+  ok(lv(16, 35).every((m) => ['thugs', 'escape', 'heist', 'combo'].includes(m.kind) && !hasGeng(m)), 'levels 16-35 are pekerjaan kotor (preman, kabur polisi, rampok bank), no geng war');
+  ok(lv(36, 50).every(hasGeng), 'levels 36-50 are all perang geng vs NPC rival gengs (the hardest)');
+  ok(ONLINE_MISSIONS.filter((m) => m.kind !== 'job').every((m) => m.level > 15) && !lv(1, 35).some(hasGeng), 'no dirty work before 16, no geng war before 36');
+  ok(OM_TIERS.length === 3 && omTier(1).id === 'kerja' && omTier(15).id === 'kerja' && omTier(16).id === 'kotor' && omTier(35).id === 'kotor' && omTier(36).id === 'geng' && omTier(50).id === 'geng', 'guide groups: Kerja (Mudah) 1-15, Pekerjaan Kotor (Sulit) 16-35, Perang Geng (Paling Sulit) 36-50');
+  const avg = (a, b) => lv(a, b).reduce((t, m) => t + omRewardRange(m)[0], 0) / (b - a + 1);
+  ok(avg(1, 15) < avg(16, 35) && avg(16, 35) < avg(36, 50), `rewards scale with difficulty (avg ${Math.round(avg(1, 15))} < ${Math.round(avg(16, 35))} < ${Math.round(avg(36, 50))} Koin)`);
+  const kills = (m) => (m.kind === 'combo' ? m.steps[0].n : m.n || 0);
+  const gengN = lv(36, 50).map(kills);
+  ok(gengN.every((n, i) => i === 0 || n > gengN[i - 1]), 'perang geng: more rivals every level');
+  ok(lv(16, 35).filter((m) => m.kind === 'thugs').every((m, i, a) => i === 0 || m.n >= a[i - 1].n), 'preman missions: more thugs as the level rises');
+  ok(ONLINE_MISSIONS.every((m) => m.limitSec > omMinSec(m) + 20), 'every timer leaves room above the anti-cheat minimum');
+  ok(omWhere(findOM(1)).name === SPOTS.resto.name && omWhere(findOM(20)).name === SPOTS.bank.name && omWhere(findOM(16)) === null && omWhere(findOM(36)).name === findOM(36).zone.name, 'guide map target: job spot, bank, anywhere (preman), park (geng)');
+  ok(omRewardRange(findOM(16))[0] === omReward(16, 16 * OM_LEVEL_FEE + 4 * OM_BOUNTY.thug), 'guide reward for a fixed mission = what the server pays');
   const tax = ONLINE_MISSIONS.filter((m) => m.kind === 'job' && m.job === 'taksi');
   ok(tax.length >= 2 && tax[tax.length - 1].limitSec < tax[0].limitSec, 'job missions get tighter timers as the level rises');
   const pel = ONLINE_MISSIONS.filter((m) => m.kind === 'job' && m.job === 'pelayan');
@@ -55,46 +73,49 @@ export async function testOM(ok) {
   r = s.omStart(a, 1); now += (JOBS.pelayan.minSec + 5) * 1000;
   const base1 = jobPay('pelayan', { steps: m1.steps, sec: JOBS.pelayan.minSec + 5 });
   let f = s.finishJob(a, { token: r.job.token, steps: m1.steps }, posOf);
-  ok(f.ok && f.done.reward === base1 * 2 && a.cash === base1 * 2, `reward = 2x the normal job payout (${base1} -> ${base1 * 2} Koin)`);
+  const want1 = omReward(1, base1 + OM_LEVEL_FEE);
+  ok(f.ok && f.done.reward === want1 && a.cash === want1, `reward = 2x (normal job payout ${base1} + level fee ${OM_LEVEL_FEE}) = ${want1} Koin`);
+  ok(want1 >= omRewardRange(m1)[0] - 10 && want1 <= omRewardRange(m1)[1] + 10, 'guide reward range covers the real payout');
   ok(a.om === 1 && s.omState(a).level === 1, 'progress saved per account (level 1/50)');
   ok(s.omStart(a, 1).status === 409, 'a finished mission cannot be farmed again');
 
-  // ---- thugs mission (3): kills counted by the server, 2x the normal kill reward
-  a.om = 2; const m3 = findOM(3);
-  ok(m3.kind === 'thugs', 'mission 3 is a kill-preman mission');
-  r = s.omStart(a, 3);
+  // ---- thugs mission (16, first pekerjaan kotor): kills counted by the server
+  const m3 = findOM(16); a.om = m3.level - 1;
+  ok(m3.kind === 'thugs', 'mission 16 (first pekerjaan kotor) is a kill-preman mission');
+  r = s.omStart(a, m3.level);
   const cash0 = a.cash;
   ok(s.omFinish(a, { token: r.run.token }).status >= 400, 'cannot finish before the kills');
   for (let i = 0; i < m3.n; i += 1) { now += 1000; s.onNpcKill(A, { kind: 'thug' }); }
   ok(a.omRun.kills === m3.n && a.cash === cash0, 'kills counted by the server (no double pay during the mission)');
   now += omMinSec(m3) * 1000;
   f = s.omFinish(a, { token: r.run.token });
-  ok(f.ok && f.done.reward === m3.n * KILL_REWARDS.thug * 2, `thugs mission pays 2x the kill reward (${m3.n} x ${KILL_REWARDS.thug} x 2)`);
+  ok(f.ok && f.done.reward === omReward(m3.level, omFixedBase(m3)) && f.done.reward === Math.round(((m3.n * OM_BOUNTY.thug + m3.level * OM_LEVEL_FEE) * 2) / 10) * 10, `thugs mission pays 2x the contract base (${m3.n} x ${OM_BOUNTY.thug} + fee) = ${f.done.reward}`);
 
-  // ---- escape mission (4)
-  const m4 = findOM(4);
-  r = s.omStart(a, 4);
+  // ---- escape mission (17)
+  const m4 = findOM(17);
+  ok(m4.kind === 'escape', 'mission 17 is kabur dari polisi');
+  r = s.omStart(a, 17);
   now += 20_000; s.onEscape(A, { stars: m4.stars - 1 < 0 ? 0 : m4.stars - 1 });
   if (m4.stars > 1) ok(s.omFinish(a, { token: r.run.token }).status === 409, 'escape with too few stars does not count');
   now += 130_000; s.onEscape(A, { stars: m4.stars });
   f = s.omFinish(a, { token: r.run.token });
-  ok(f.ok && a.om === 4, 'escape mission: reach N stars then lose the police');
+  ok(f.ok && a.om === 17, 'escape mission: reach N stars then lose the police');
 
-  // ---- heist mission (10) + milestone bonus
-  a.om = 9; const m10 = findOM(10);
-  ok(m10.kind === 'heist', 'mission 10 is Rampok Bank');
-  r = s.omStart(a, 10);
+  // ---- heist mission (20) + milestone bonus
+  a.om = 19; const m10 = findOM(20);
+  ok(m10.kind === 'heist', 'mission 20 is Rampok Bank');
+  r = s.omStart(a, 20);
   ok(r.ok && r.job.heist.crackSec === m10.crackSec, 'heist mission: server uses the mission vault time');
   now += (m10.crackSec + 20) * 1000;
   pos.andi = { x: SPOTS.bank.x + m10.escapeMeters, z: SPOTS.bank.z };
   const before = a.cash;
   f = s.finishJob(a, { token: r.job.token }, posOf);
   const got = a.cash - before;
-  ok(f.ok && got >= HEIST.payout[0] * 2 + OM_MILESTONE[10] && got <= HEIST.payout[1] * 2 + OM_MILESTONE[10], `heist mission pays 2x the bank payout + level-10 bonus ${OM_MILESTONE[10]}`);
+  ok(f.ok && got >= omRewardRange(m10)[0] && got <= omRewardRange(m10)[1] && got >= HEIST.payout[0] * 2 + OM_MILESTONE[20], `heist mission pays 2x (bank payout + fee) + level-20 bonus ${OM_MILESTONE[20]}: ${got}`);
   ok(!a.heistAt, 'mission heist does not lock the normal bank cooldown');
 
   // ---- geng mission: only rival kills inside the zone count
-  const gm5 = ONLINE_MISSIONS.find((m) => m.kind === 'geng' && m.level > 10);
+  const gm5 = ONLINE_MISSIONS.find((m) => m.kind === 'geng');
   a.om = gm5.level - 1;
   r = s.omStart(a, gm5.level);
   A.state = { x: 9999, z: 9999 }; now += 1000; s.onNpcKill(A, { kind: 'rival' });
@@ -120,8 +141,8 @@ export async function testOM(ok) {
   ok(f.ok && f.done.reward === Math.round((omFixedBase(cm) * 2) / 10) * 10 + (OM_MILESTONE[cm.level] || 0), 'combo mission pays 2x the base of every step');
 
   // ---- timeout
-  a.om = 2; r = s.omStart(a, 3); now += (findOM(3).limitSec + 60) * 1000;
-  ok(s.omFinish(a, { token: r.run.token }).status === 409 && a.om === 2, 'time over = retry, level unchanged');
+  a.om = 15; r = s.omStart(a, 16); now += (findOM(16).limitSec + 60) * 1000;
+  ok(s.omFinish(a, { token: r.run.token }).status === 409 && a.om === 15, 'time over = retry, level unchanged');
 
   // ---- GM: plays but earns nothing, never ranked
   const gm = mk(GM_ID, { name: 'Bos', googleSub: 'g-gm' }); online(gm, 0, 0);

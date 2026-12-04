@@ -2,76 +2,100 @@
 // Shared by the game and the server: the server uses these SAME numbers to validate and pay, so a phone
 // can never pay itself more than what is written here. ALL amounts are DRAFT.
 //
-//   Reward = 2x the Koin the same activity pays without a mission (the server computes the base payout),
-//   plus a small fixed bonus at milestone levels 10 / 20 / 30 / 40 / 50. Fail = retry, no penalty.
+// Order (Bos, 4 Des 19:27 WIB): easiest first.
+//   Level  1-15  Kerja (Mudah)               : pelayan, valet, ojek, taksi, ambulans, 3 rounds, timers tighter each round
+//   Level 16-35  Pekerjaan Kotor (Sulit)     : hajar preman, kabur dari polisi, preman + kabur, Rampok Bank (20/25/30/35)
+//   Level 36-50  Perang Geng (Paling Sulit)  : lawan geng saingan NPC di taman, later + kabur polisi bintang 3-5
+//
+//   Reward = 2x (the Koin the same activity pays without a mission + a small contract fee that grows with
+//   the level, OM_LEVEL_FEE x level), plus a fixed bonus at milestone levels 10 / 20 / 30 / 40 / 50.
+//   Fail = retry, no penalty.
 //
 //   Geng wilayah: a geng whose level (= highest Misi Online level among its current members) reaches 20
-//   gets its own area on the map; it grows at 30 / 40 / 50.
-import { JOBS, HEIST, KILL_REWARDS, SPOTS, SAFE_ZONES } from './jobs.js';
+//   gets its own area on the map; it grows at 30 / 40 / 50. Purely by mission level, not by mission type.
+import { JOBS, HEIST, SPOTS, SAFE_ZONES } from './jobs.js';
 import { CITY, blockCenter, roadCenter, PARKS } from './config.js';
 
 export const OM_COUNT = 50;
 export const OM_MULT = 2; // reward = base x 2
 export const OM_MILESTONE = { 10: 2000, 20: 5000, 30: 8000, 40: 12000, 50: 20000 }; // DRAFT fixed bonus
-export const OM_ESCAPE_PER_STAR = 300; // DRAFT base for "kabur dari polisi" (normally unpaid): 300 Koin x bintang
+export const OM_ESCAPE_PER_STAR = 600; // DRAFT base for "kabur dari polisi" (normally unpaid): Koin x bintang
+/** DRAFT mission contract base per enemy. Normal NPC kills pay only KILL_REWARDS (small, capped per hour). */
+export const OM_BOUNTY = { thug: 200, rival: 450 };
+export const OM_LEVEL_FEE = 40; // DRAFT contract fee: 40 Koin x level, so the same job pays more on a higher level
 
-const JOB_IDS = ['pelayan', 'valet', 'taksi', 'ambulans', 'ojek'];
+/** The three groups of the guide (Panduan Misi), easiest first. */
+export const OM_TIERS = [
+  { id: 'kerja', from: 1, to: 15, name: 'Kerja (Mudah)', en: 'Jobs (Easy)', desc: 'Kerjaan halal: pelayan resto, valet parkir, ojek, taksi, ambulans.', descEn: 'Honest work: waiter, valet, ojek, taxi, ambulance.' },
+  { id: 'kotor', from: 16, to: 35, name: 'Pekerjaan Kotor (Sulit)', en: 'Dirty Work (Hard)', desc: 'Hajar preman, kabur dari polisi, rampok bank.', descEn: 'Beat thugs, escape the police, rob the bank.' },
+  { id: 'geng', from: 36, to: 50, name: 'Perang Geng (Paling Sulit)', en: 'Gang War (Hardest)', desc: 'Rebut taman dari geng saingan NPC, lalu lolos dari polisi.', descEn: 'Take parks from rival NPC gangs, then lose the police.' },
+];
+export const omTier = (level) => OM_TIERS.find((t) => level >= t.from && level <= t.to) || OM_TIERS[OM_TIERS.length - 1];
+
+const JOB_ORDER = ['pelayan', 'valet', 'ojek', 'taksi', 'ambulans']; // easiest first (on foot, then driving further)
 const JOB_NAMES = {
-  pelayan: ['Shift Sibuk', 'Pesanan Rombongan', 'Malam Minggu Ramai', 'Pelanggan VIP', 'Pesta Pelabuhan'],
-  valet: ['Tamu Penting', 'Parkir Kilat', 'Mobil Mewah', 'Gala Dinner', 'Pejabat Datang'],
-  taksi: ['Penumpang Buru-buru', 'Ke Bandara!', 'Turis Nyasar', 'Kejar Kapal', 'Klien Rahasia'],
-  ambulans: ['Darurat!', 'Nyawa Taruhannya', 'Tabrakan Beruntun', 'Pasien Kritis', 'Detik Terakhir'],
-  ojek: ['Jalan Pintas', 'Antar Paket Kilat', 'Macet Total', 'Ojek Malam', 'Ngebut Aman'],
+  pelayan: ['Shift Pertama', 'Pesanan Rombongan', 'Malam Minggu Ramai'],
+  valet: ['Tamu Penting', 'Parkir Kilat', 'Gala Dinner'],
+  ojek: ['Jalan Pintas', 'Antar Kilat', 'Macet Total'],
+  taksi: ['Penumpang Buru-buru', 'Turis Nyasar', 'Kejar Kapal'],
+  ambulans: ['Darurat!', 'Tabrakan Beruntun', 'Detik Terakhir'],
 };
-
-/** Difficulty 0..1 for a level. */
-const diff = (lvl) => (lvl - 1) / (OM_COUNT - 1);
+const DIRTY_NAMES = {
+  thugs: ['Bersihkan Jalanan', 'Preman Pasar', 'Tukang Palak', 'Penguasa Gang'],
+  escape: ['Kejar-kejaran', 'Sirine Malam', 'Buronan Kota', 'Paling Dicari'],
+  combo: ['Ribut Lalu Hilang', 'Pukul & Lari', 'Bikin Onar', 'Kabur Total'],
+};
+const GENG_NAMES = ['Rebut Taman', 'Serbu Markas', 'Usir Geng Saingan', 'Serbu & Kabur', 'Perang Besar'];
 
 /**
  * kind:
  *   job    : one of the 5 jobs with a tighter timer (and more stops for pelayan/valet)
- *   heist  : rampok bank with a longer vault crack and a longer escape (from level 10)
- *   geng   : beat a rival NPC geng in a zone (any time, not tied to the real Perang Geng window)
+ *   heist  : rampok bank with a longer vault crack and a longer escape (levels 20/25/30/35)
+ *   geng   : beat a rival NPC geng in a park (any time, not tied to the real Perang Geng window)
  *   thugs  : beat N preman
  *   escape : reach N stars and lose the police
- *   combo  : several of the above in order (from level 35)
+ *   combo  : kills first, then the police escape
  */
 function build(lvl) {
-  const d = diff(lvl);
-  const k = lvl % 5;
-  const thugsN = 3 + Math.floor(lvl / 5);
-  const stars = Math.min(5, 1 + Math.floor(lvl / 12));
+  const minutes = (s) => Math.round(s);
+  if (lvl <= 15) {
+    // Kerja (Mudah): 3 rounds of the 5 jobs, each round a bit tighter / more stops
+    const r = Math.floor((lvl - 1) / 5);
+    const job = JOB_ORDER[(lvl - 1) % 5];
+    const j = JOBS[job];
+    const limitSec = Math.max(j.minSec + 10, Math.round(j.limitSec * (1.15 - 0.15 * r)));
+    const steps = j.steps > 1 ? j.steps + r : 1;
+    return { kind: 'job', job, limitSec, steps, name: `${j.name}: ${JOB_NAMES[job][r]}`, brief: `${j.desc} Waktu ${limitSec} detik${steps > 1 ? `, ${steps} kali` : ''}.` };
+  }
+  if (lvl <= 35) {
+    // Pekerjaan Kotor (Sulit): 4 rounds of [preman, kabur, preman, preman + kabur, rampok bank]
+    const i = lvl - 16; const c = Math.floor(i / 5); const pos = i % 5;
+    const stars = Math.min(5, 2 + c);
+    if (pos === 4) {
+      const crackSec = HEIST.crackSec + c * 8;
+      const escapeMeters = HEIST.escapeMeters + c * 60;
+      const heat = Math.min(5, HEIST.heat + Math.floor(c / 2));
+      return { kind: 'heist', crackSec, escapeMeters, heat, name: `Bank Pelabuhan ${c + 1}`, brief: `Bobol brankas (${crackSec} detik), kabur ${escapeMeters} m. Polisi langsung bintang ${heat}!`, limitSec: minutes(crackSec + 240) };
+    }
+    if (pos === 1) return { kind: 'escape', stars, name: `${DIRTY_NAMES.escape[c]}: Bintang ${stars}`, brief: `Bikin polisi ngejar sampai bintang ${stars}, terus hilangkan semua bintangnya.`, limitSec: minutes(240 + stars * 20) };
+    if (pos === 3) {
+      const n = 4 + c * 2;
+      return { kind: 'combo', steps: [{ kind: 'thugs', n }, { kind: 'escape', stars }], name: DIRTY_NAMES.combo[c], brief: `Kalahkan ${n} preman, lalu lolos dari kejaran polisi bintang ${stars}.`, limitSec: minutes(360 + stars * 20) };
+    }
+    const n = pos === 0 ? 4 + c * 2 : 5 + c * 2;
+    return { kind: 'thugs', n, name: `${DIRTY_NAMES.thugs[c]}${pos === 2 ? ' II' : ''}`, brief: `Kalahkan ${n} preman yang bikin resah warga.`, limitSec: minutes(180 + n * 8) };
+  }
+  // Perang Geng (Paling Sulit): rival NPC gengs in the parks, bigger every level; 39/40, 44/45, 49/50 + police
+  const i = lvl - 36; const c = Math.floor(i / 5); const pos = i % 5;
+  const n = 6 + i;
   const zone = PARKS[lvl % PARKS.length];
   const gengZone = { name: zone[2], x: blockCenter(zone[0]), z: blockCenter(zone[1]), r: 22 };
-  const minutes = (s) => Math.round(s);
-  if (lvl >= 35 && lvl % 3 === 0) {
-    const steps = lvl >= 45
-      ? [{ kind: 'geng', n: thugsN, zone: gengZone }, { kind: 'escape', stars }]
-      : [{ kind: 'thugs', n: thugsN }, { kind: 'escape', stars }];
-    return { kind: 'combo', steps, name: lvl >= 45 ? 'Serbu & Kabur' : 'Ribut Lalu Hilang', brief: lvl >= 45 ? `Hajar geng saingan di ${gengZone.name} (${thugsN} orang), lalu kabur dari polisi bintang ${stars}.` : `Kalahkan ${thugsN} preman, lalu lolos dari kejaran polisi bintang ${stars}.`, limitSec: minutes(420 - d * 120) };
+  const name = `${GENG_NAMES[pos]}: ${gengZone.name}`;
+  if (pos >= 3) {
+    const stars = Math.min(5, 3 + c + (pos - 3));
+    return { kind: 'combo', steps: [{ kind: 'geng', n, zone: gengZone }, { kind: 'escape', stars }], name: lvl === 50 ? `Raja Pelabuhan: ${gengZone.name}` : name, brief: `Hajar geng saingan di ${gengZone.name} (${n} orang), lalu kabur dari polisi bintang ${stars}.`, limitSec: minutes(420 + n * 6) };
   }
-  if (lvl >= 10 && lvl % 10 === 0) {
-    const crackSec = Math.round(HEIST.crackSec + d * 30);
-    const escapeMeters = Math.round(HEIST.escapeMeters + d * 240);
-    const heat = Math.min(5, HEIST.heat + Math.floor(lvl / 20));
-    return { kind: 'heist', crackSec, escapeMeters, heat, name: `Bank Pelabuhan ${lvl / 10}`, brief: `Bobol brankas (${crackSec} detik), kabur ${escapeMeters} m. Polisi langsung bintang ${heat}!`, limitSec: minutes(crackSec + 240) };
-  }
-  if (k === 0 || (lvl >= 5 && lvl % 7 === 0)) {
-    return { kind: 'geng', n: thugsN, zone: gengZone, name: `Geng Saingan: ${gengZone.name}`, brief: `Geng saingan nguasain ${gengZone.name}. Kalahkan ${thugsN} anggotanya. Bisa dimainkan kapan saja.`, limitSec: minutes(300 - d * 90) };
-  }
-  if (lvl % 4 === 0) {
-    return { kind: 'escape', stars, name: `Dikejar Bintang ${stars}`, brief: `Bikin polisi ngejar sampai bintang ${stars}, terus hilangkan semua bintangnya.`, limitSec: minutes(300 - d * 60) };
-  }
-  if (lvl % 6 === 3) {
-    return { kind: 'thugs', n: thugsN, name: 'Bersihkan Jalanan', brief: `Kalahkan ${thugsN} preman yang bikin resah warga.`, limitSec: minutes(240 - d * 60) };
-  }
-  const job = JOB_IDS[(lvl - 1) % JOB_IDS.length];
-  const j = JOBS[job];
-  const limitSec = Math.max(j.minSec + 10, Math.round(j.limitSec * (1 - 0.45 * d)));
-  const steps = j.steps > 1 ? j.steps + Math.floor(lvl / 12) : 1;
-  const names = JOB_NAMES[job];
-  const name = names[Math.floor((lvl - 1) / 5) % names.length];
-  return { kind: 'job', job, limitSec, steps, name: `${j.name}: ${name}`, brief: `${j.desc} Waktu ${limitSec} detik${steps > 1 ? `, ${steps} kali` : ''}.` };
+  return { kind: 'geng', n, zone: gengZone, name, brief: `Geng saingan nguasain ${gengZone.name}. Kalahkan ${n} anggotanya. Bisa dimainkan kapan saja.`, limitSec: minutes(240 + n * 8) };
 }
 
 export const ONLINE_MISSIONS = Array.from({ length: OM_COUNT }, (_, i) => ({ level: i + 1, id: `om${i + 1}`, ...build(i + 1) }));
@@ -94,16 +118,44 @@ export function omMinSec(m) {
 
 /** Base payout of the non-job steps (what the same activity pays without a mission). Job/heist base comes from the server's normal payout. */
 export function omFixedBase(m) {
-  let base = 0;
+  let base = OM_LEVEL_FEE * m.level;
   for (const st of omSteps(m)) {
-    if (st.kind === 'thugs') base += st.n * KILL_REWARDS.thug;
-    else if (st.kind === 'geng') base += st.n * KILL_REWARDS.rival;
+    if (st.kind === 'thugs') base += st.n * OM_BOUNTY.thug;
+    else if (st.kind === 'geng') base += st.n * OM_BOUNTY.rival;
     else if (st.kind === 'escape') base += st.stars * OM_ESCAPE_PER_STAR;
   }
   return base;
 }
 /** Final reward for a base payout at a level. */
 export const omReward = (level, base) => Math.round((base * OM_MULT) / 10) * 10 + (OM_MILESTONE[level] || 0);
+
+/**
+ * What the guide shows as the reward: [min, max] Koin. Exact for kill / escape / combo missions; for job and
+ * heist missions the server's normal payout decides (trip distance, speed bonus, random bank haul).
+ */
+export function omRewardRange(m) {
+  const fixed = omFixedBase(m);
+  if (m.kind === 'heist') return [omReward(m.level, fixed + HEIST.payout[0]), omReward(m.level, fixed + HEIST.payout[1])];
+  if (m.kind === 'job') {
+    const j = JOBS[m.job];
+    const stepsPay = j.base + j.perStep * j.steps; // the server pays at most the job's normal number of stops
+    if (!j.perMeter) return [omReward(m.level, fixed + Math.min(j.max, stepsPay) * (j.damagePenalty ? 0.5 : 1)), omReward(m.level, fixed + Math.min(j.max, stepsPay))].map((x) => Math.round(x / 10) * 10);
+    const lo = Math.min(j.max, j.base + j.perMeter * 120); const hi = Math.min(j.max, (j.base + j.perMeter * 420) * (1 + (j.fastBonus || 0)));
+    return [omReward(m.level, fixed + Math.round(lo / 10) * 10), omReward(m.level, fixed + Math.round(hi / 10) * 10)];
+  }
+  const r = omReward(m.level, fixed);
+  return [r, r];
+}
+
+/** Where a mission starts, for the guide's map arrow (null = anywhere in the city). */
+export function omWhere(m) {
+  if (!m) return null;
+  if (m.kind === 'job') { const s = SPOTS[JOBS[m.job].at]; return { x: s.x, z: s.z, name: s.name }; }
+  if (m.kind === 'heist') return { x: SPOTS.bank.x, z: SPOTS.bank.z, name: SPOTS.bank.name };
+  const g = omSteps(m).find((st) => st.kind === 'geng');
+  if (g) return { x: g.zone.x, z: g.zone.z, name: g.zone.name };
+  return null;
+}
 
 // ---------------------------------------------------------------- geng wilayah
 /** Area radius tiers by geng level (DRAFT). */

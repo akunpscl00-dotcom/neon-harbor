@@ -27,6 +27,7 @@ import { findPremium } from './catalog.js';
 import { findCostume } from './costumes.js';
 import { JobRunner } from './jobrun.js';
 import { OnlineMissionRunner } from './omrun.js';
+import { Guide } from './guide.js';
 
 const freshStats = () => ({ missions: 0, carsStolen: 0, carsSold: 0, distance: 0, kills: 0, maxHeat: 0, deaths: 0, busts: 0, playTime: 0 });
 
@@ -61,6 +62,7 @@ class Game {
     this.online = new Online(this);
     this.eventWorld = new EventWorld(this);
     this.hud.bindOnline();
+    this.guide = new Guide(this); // Panduan Misi (after the HUD: it adds its button to the online bar)
     this.money = 0;
     this.clock = CLOCK.start;
     this.time = 0;
@@ -95,6 +97,7 @@ class Game {
 
   onKey(e) {
     initAudio();
+    if (this.guide && this.guide.isOpen && (e.code === 'Escape' || e.code === 'KeyN' || e.code === 'KeyP')) { this.guide.close(); return; }
     if (this.mode === 'title') {
       if (document.getElementById('pause').classList.contains('hidden')) this.menu.titleKey(e.code);
       else if (e.code === 'Escape') this.menu.closePause();
@@ -110,6 +113,7 @@ class Game {
     if (e.code === 'KeyG' && this.mode === 'play') this.menu.openShop('teman');
     if (e.code === 'KeyB' && this.mode === 'play') this.menu.openShop('koin');
     if (e.code === 'KeyJ' && this.mode === 'play') this.menu.openShop('event');
+    if (e.code === 'KeyN' && this.mode === 'play') this.guide.open('next');
   }
 
   setMode(mode) {
@@ -200,6 +204,7 @@ class Game {
     this.hud.show(true);
     this.hud.showVehicle(null);
     this.setMode('play');
+    if (this.guide) this.guide.onEnter();
   }
 
   newGame() {
@@ -325,6 +330,7 @@ class Game {
   }
 
   quitToTitle() {
+    if (this.guide) { this.guide.close(); this.guide.pendingEnter = false; if (this.guide.tour) { this.guide.tour = null; this.guide.renderTour(); } }
     this.menu.closePause();
     this.resetWorld();
     this.hud.show(false);
@@ -412,6 +418,7 @@ class Game {
     this.missions.update(dt);
     this.jobs.update(dt);
     this.omRun.update(dt);
+    this.guide.update(dt);
     if (this.mode === 'play') this.hud.district(districtAt(p.x, p.z));
     this.rig.update(dt, p, this.effects.shake);
     this.hud.update(dt, this.rig.yaw, this.time);
