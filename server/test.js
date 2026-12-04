@@ -292,9 +292,9 @@ async function testTitles() {
   console.log('--- Gelar (titles from total top up)');
   const { titleFor, nextTitle, TITLES } = await import('../game/src/catalog.js');
   const tf = (n) => (titleFor(n) || { id: null }).id;
-  const cases = [[0, null], [99999, null], [100000, 'ksatria'], [249999, 'ksatria'], [250000, 'bangsawan'], [499999, 'bangsawan'], [500000, 'adipati'], [749999, 'adipati'], [750000, 'pangeran'], [999999, 'pangeran'], [1000000, 'raja'], [25000000, 'raja']];
+  const cases = [[0, null], [99999, null], [100000, 'novice'], [249999, 'novice'], [250000, 'elite'], [499999, 'elite'], [500000, 'pro'], [749999, 'pro'], [750000, 'master'], [999999, 'master'], [1000000, 'legend'], [25000000, 'legend']];
   ok(cases.every(([n, id]) => tf(n) === id), `tier boundaries (${cases.map(([n]) => `${n}=${tf(n)}`).join(' ')})`);
-  ok(nextTitle(99999).id === 'ksatria' && nextTitle(600000).id === 'pangeran' && nextTitle(1000000) === null, 'next title: Ksatria from 0, Pangeran from 600rb, none after Raja');
+  ok(nextTitle(99999).id === 'novice' && nextTitle(600000).id === 'master' && nextTitle(1000000) === null, 'next title: Novice from 0, Master from 600rb, none after Legend');
   ok(TITLES.map((t) => t.label).join(',') === 'kuning,hijau,biru,ungu,merah', 'colours low->high: kuning, hijau, biru, ungu, merah');
 
   // Midtrans mode: only verified, paid orders count; re-notifications don't double count
@@ -328,22 +328,22 @@ async function testTitles() {
     await notify(o1, 100000);
     await notify(o1, 100000);
     let p = await me();
-    ok(p.spent === 100000 && p.title === 'ksatria', `paid Rp100.000 -> Ksatria, repeats not double counted (spent ${p.spent})`);
+    ok(p.spent === 100000 && p.title === 'novice', `paid Rp100.000 -> Novice, repeats not double counted (spent ${p.spent})`);
     await sleep(200);
-    ok(wa.msgs.some((m) => m.t === 'wallet' && m.titleUp === 'ksatria'), 'player gets a "gelar baru" event');
-    ok(wv.msgs.some((m) => m.t === 'sys' && m.g === 'ksatria' && m.text.includes('Raka naik gelar jadi Ksatria')), 'room hears "Raka naik gelar jadi Ksatria!"');
+    ok(wa.msgs.some((m) => m.t === 'wallet' && m.titleUp === 'novice'), 'player gets a "gelar baru" event');
+    ok(wv.msgs.some((m) => m.t === 'sys' && m.g === 'novice' && m.text.includes('Raka naik gelar jadi Novice')), 'room hears "Raka naik gelar jadi Novice!"');
     const o2 = await order('b550');
     mockState[o2].status = 'settlement';
     await notify(o2, 50000);
     p = await me();
-    ok(p.spent === 150000 && p.title === 'ksatria', 'cumulative across orders: Rp150.000 still Ksatria');
+    ok(p.spent === 150000 && p.title === 'novice', 'cumulative across orders: Rp150.000 still Novice');
     const wrongAmt = await order('b1200');
     mockState[wrongAmt].status = 'settlement';
     await notify(wrongAmt, 10000);
     ok((await me()).spent === 150000, 'signed notice with wrong amount: not counted');
     await notify(wrongAmt, 100000);
     p = await me();
-    ok(p.spent === 250000 && p.title === 'bangsawan', 'Rp250.000 -> Bangsawan');
+    ok(p.spent === 250000 && p.title === 'elite', 'Rp250.000 -> Elite');
     const nUps = wa.msgs.filter((m) => m.titleUp).length;
     const o4 = await order('b100');
     mockState[o4].status = 'settlement';
@@ -354,12 +354,12 @@ async function testTitles() {
     wa.send(JSON.stringify({ t: 'chat', text: 'halo' }));
     await sleep(400);
     const snap = wv.msgs.filter((m) => m.t === 'snap').pop();
-    ok(snap && snap.p.find((x) => x.n === 'Raka' && x.g === 'bangsawan'), 'other players see the gelar in the room snapshot');
-    ok(wv.msgs.some((m) => m.t === 'chat' && m.g === 'bangsawan'), 'chat lines carry the gelar');
+    ok(snap && snap.p.find((x) => x.n === 'Raka' && x.g === 'elite'), 'other players see the gelar in the room snapshot');
+    ok(wv.msgs.some((m) => m.t === 'chat' && m.g === 'elite'), 'chat lines carry the gelar');
     // client can't set it
-    await call(base, 'POST', '/api/sync', { cash: 10, spent: 9999999, title: 'raja' }, tok);
+    await call(base, 'POST', '/api/sync', { cash: 10, spent: 9999999, title: 'legend' }, tok);
     p = await me();
-    ok(p.spent === 260000 && p.title === 'bangsawan', 'client cannot fake spent/title');
+    ok(p.spent === 260000 && p.title === 'elite', 'client cannot fake spent/title');
     wa.close(); wv.close();
   } finally { s.child.kill(); }
 
@@ -376,10 +376,10 @@ async function testTitles() {
       await call(dbase, 'POST', '/api/topup/demo-confirm', { orderId: o.j.orderId }, a.j.token);
       seen.push(c.j.profile.title);
     }
-    const exp = ['ksatria', 'ksatria', 'bangsawan', 'bangsawan', 'adipati', 'adipati', 'adipati', 'pangeran', 'pangeran', 'raja'];
+    const exp = ['novice', 'novice', 'elite', 'elite', 'pro', 'pro', 'pro', 'master', 'master', 'legend'];
     ok(seen.join() === exp.join(), `demo: tiers climb with each Rp100.000 (${seen.join(',')})`);
     const me = (await call(dbase, 'GET', '/api/me', null, a.j.token)).j.profile;
-    ok(me.spent === 1000000 && me.title === 'raja', 'Rp1.000.000 -> Raja');
+    ok(me.spent === 1000000 && me.title === 'legend', 'Rp1.000.000 -> Legend');
   } finally { d.child.kill(); }
 
   // migration: an existing db without `spent` gets titles from its paid orders
@@ -401,11 +401,11 @@ async function testTitles() {
     try { await waitUp(`http://127.0.0.1:${port}`); return (await call(`http://127.0.0.1:${port}`, 'GET', '/api/me', null, tok)).j.profile; } finally { child.kill(); await sleep(300); }
   };
   let m = await mig(18908, { NODE_ENV: 'production', ALLOW_GUEST: '1', MIDTRANS_SERVER_KEY: FAKE_KEY });
-  ok(m && m.spent === 550000 && m.title === 'adipati', `migration: paid Midtrans orders only -> Rp550.000 Adipati (got ${m && m.spent})`);
+  ok(m && m.spent === 550000 && m.title === 'pro', `migration: paid Midtrans orders only -> Rp550.000 Pro (got ${m && m.spent})`);
   m = await mig(18908, { NODE_ENV: 'production', ALLOW_GUEST: '1' });
-  ok(m && m.spent === 550000 && m.title === 'adipati', 'live server without key never counts demo orders');
+  ok(m && m.spent === 550000 && m.title === 'pro', 'live server without key never counts demo orders');
   m = await mig(18908, {});
-  ok(m && m.spent === 1550000 && m.title === 'raja', 'local Mode Demo counts demo orders (testing only)');
+  ok(m && m.spent === 1550000 && m.title === 'legend', 'local Mode Demo counts demo orders (testing only)');
 }
 
 try {

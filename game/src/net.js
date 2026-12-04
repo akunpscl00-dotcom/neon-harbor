@@ -38,7 +38,7 @@ function drawCrown(x, cx, y, w, color) {
   for (const [dx, dy] of [[-w / 2, -h * 0.55], [0, -h], [w / 2, -h * 0.55]]) { x.beginPath(); x.arc(cx + dx, y + dy, w * 0.07, 0, Math.PI * 2); x.fill(); }
 }
 
-/** Draw a name tag (and the gelar above it, if any) onto a canvas. phase animates the Raja shimmer. */
+/** Draw a name tag (and the gelar above it, if any) onto a canvas. phase animates the Legend shimmer. */
 export function drawTag(c, text, titleId, phase = 0) {
   const t = findTitle(titleId);
   const x = c.getContext('2d');
@@ -65,7 +65,7 @@ export function drawTag(c, text, titleId, phase = 0) {
     x.fill();
     x.stroke();
     if (t.crown) {
-      // Raja: glowing tag with a moving light sweep
+      // Legend: glowing tag with a moving light sweep
       x.shadowColor = t.color;
       x.shadowBlur = 10 + 6 * Math.sin(phase * 3);
       const sweep = left + ((phase * 90) % (tw + 60)) - 30;
@@ -96,7 +96,7 @@ function nameTag(text, titleId) {
   return sprite;
 }
 
-/** Redraw the Raja shimmer every few frames. */
+/** Redraw the Legend shimmer every few frames. */
 function animateTag(tag, dt) {
   const u = tag.userData;
   const t = findTitle(u.title);

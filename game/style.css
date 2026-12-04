@@ -200,10 +200,10 @@ html.touch #online-ui .key { display: none; }
 .gelar { display: inline-block; font-size: 0.78em; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; font-style: normal;
   color: var(--gc); border: 1px solid var(--gc); border-radius: 4px; padding: 0 5px; margin-right: 5px; line-height: 1.5;
   background: #0c0818cc; text-shadow: 0 0 6px color-mix(in srgb, var(--gc) 60%, transparent); vertical-align: 1px; }
-.gelar-raja { position: relative; padding-left: 18px; overflow: hidden;
+.gelar-legend { position: relative; padding-left: 18px; overflow: hidden;
   background: linear-gradient(100deg, #2a0710 0%, #2a0710 40%, #6b1424 50%, #2a0710 60%, #2a0710 100%) 0 0 / 300% 100%;
   animation: gelar-shine 2.4s linear infinite; box-shadow: 0 0 8px #ff3b3b99; }
-.gelar-raja::before { content: ''; position: absolute; left: 4px; top: 50%; width: 10px; height: 7px; transform: translateY(-55%);
+.gelar-legend::before { content: ''; position: absolute; left: 4px; top: 50%; width: 10px; height: 7px; transform: translateY(-55%);
   background: #ffcc33; clip-path: polygon(0 100%, 0 25%, 25% 60%, 50% 0, 75% 60%, 100% 25%, 100% 100%); }
 @keyframes gelar-shine { from { background-position: 100% 0; } to { background-position: -200% 0; } }
 #chat-log .gelar-up { color: var(--gc); font-style: normal; font-weight: 700; }

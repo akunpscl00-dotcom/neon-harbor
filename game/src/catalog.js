@@ -38,11 +38,11 @@ export const rupiah = (n) => `Rp${Math.round(n).toLocaleString('id-ID')}`;
  * decides who holds which title, the game only draws it.
  */
 export const TITLES = [
-  { id: 'ksatria', name: 'Ksatria', min: 100000, color: '#ffd23f', label: 'kuning' },
-  { id: 'bangsawan', name: 'Bangsawan', min: 250000, color: '#3fe07a', label: 'hijau' },
-  { id: 'adipati', name: 'Adipati', min: 500000, color: '#4aa8ff', label: 'biru' },
-  { id: 'pangeran', name: 'Pangeran', min: 750000, color: '#b066ff', label: 'ungu' },
-  { id: 'raja', name: 'Raja', min: 1000000, color: '#ff3b3b', label: 'merah', crown: true },
+  { id: 'novice', name: 'Novice', min: 100000, color: '#ffd23f', label: 'kuning' },
+  { id: 'elite', name: 'Elite', min: 250000, color: '#3fe07a', label: 'hijau' },
+  { id: 'pro', name: 'Pro', min: 500000, color: '#4aa8ff', label: 'biru' },
+  { id: 'master', name: 'Master', min: 750000, color: '#b066ff', label: 'ungu' },
+  { id: 'legend', name: 'Legend', min: 1000000, color: '#ff3b3b', label: 'merah', crown: true },
 ];
 /** Title for a lifetime top-up total in Rupiah, or null below the first tier. */
 export const titleFor = (spent) => {

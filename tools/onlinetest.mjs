@@ -130,38 +130,38 @@ await goOnline(P);
 const after = await P.evaluate(() => ({ b: window.neonHarbor.online.berlian, h: [...window.neonHarbor.houses], name: window.neonHarbor.online.profile.name }));
 ok(after.b === 80 && after.h.includes('kontrakan') && after.name === 'Andi', `after reload: ${JSON.stringify(after)}`);
 
-// ---- gelar: Andi tops up Rp300.000 (demo) -> Bangsawan; Budi sees the coloured title
+// ---- gelar: Andi tops up Rp300.000 (demo) -> Elite; Budi sees the coloured title
 const outDir = process.env.SHOTS_OUT || shots;
 fs.mkdirSync(outDir, { recursive: true });
 await P.evaluate(async () => {
   const on = window.neonHarbor.online;
   for (let i = 0; i < 3; i += 1) { const o = await on.topup('b1200'); await on.demoConfirm(o.orderId); }
 });
-await P.waitForFunction(() => window.neonHarbor.online.title === 'bangsawan', null, { timeout: 20000 });
+await P.waitForFunction(() => window.neonHarbor.online.title === 'elite', null, { timeout: 20000 });
 const big = await P.locator('#hud-big').innerText();
-ok(big.includes('Gelar baru: Bangsawan!'), `Andi sees the celebration ("${big.split('\n')[0]}")`);
-await B.page.waitForFunction(() => { const r = [...window.neonHarbor.online.remotes.values()].find((x) => x.name === 'Andi'); return r && r.title === 'bangsawan'; }, null, { timeout: 20000 });
+ok(big.includes('Gelar baru: Elite!'), `Andi sees the celebration ("${big.split('\n')[0]}")`);
+await B.page.waitForFunction(() => { const r = [...window.neonHarbor.online.remotes.values()].find((x) => x.name === 'Andi'); return r && r.title === 'elite'; }, null, { timeout: 20000 });
 const tagInfo = await B.page.evaluate(() => {
   const r = [...window.neonHarbor.online.remotes.values()].find((x) => x.name === 'Andi');
   const c = r.tag.userData.canvas.getContext('2d');
-  // sample the title text row: must contain the green Bangsawan colour (#3fe07a)
+  // sample the title text row: must contain the green Elite colour (#3fe07a)
   const d = c.getImageData(0, 10, 256, 32).data;
   let green = 0;
   for (let i = 0; i < d.length; i += 4) if (d[i + 1] > 180 && d[i] < 120 && d[i + 2] < 160) green += 1;
   return { title: r.title, green };
 });
-ok(tagInfo.title === 'bangsawan' && tagInfo.green > 30, `Budi sees Andi's green "BANGSAWAN" title over his name (${JSON.stringify(tagInfo)})`);
+ok(tagInfo.title === 'elite' && tagInfo.green > 30, `Budi sees Andi's green "ELITE" title over his name (${JSON.stringify(tagInfo)})`);
 const sysLine = await B.page.locator('#chat-log').innerText();
-ok(sysLine.includes('Andi naik gelar jadi Bangsawan!'), 'room message: "Andi naik gelar jadi Bangsawan!"');
+ok(sysLine.includes('Andi naik gelar jadi Elite!'), 'room message: "Andi naik gelar jadi Elite!"');
 await A.page.keyboard.press('KeyT');
 await A.page.fill('#chat-input', 'gelar baru nih');
 await A.page.press('#chat-input', 'Enter');
 await sleep(500);
 const chatBadge = await B.page.evaluate(() => { const el = [...document.querySelectorAll('#chat-log div')].find((d) => d.textContent.includes('gelar baru nih')); return el && el.querySelector('.gelar') ? el.querySelector('.gelar').textContent : null; });
-ok(chatBadge === 'Bangsawan', `chat line shows the badge (${chatBadge})`);
-ok(await A.page.evaluate(() => window.neonHarbor.online.selfTag && window.neonHarbor.online.selfTag.visible && window.neonHarbor.online.selfTag.userData.title === 'bangsawan'), 'Andi sees his own tag + title above his head');
+ok(chatBadge === 'Elite', `chat line shows the badge (${chatBadge})`);
+ok(await A.page.evaluate(() => window.neonHarbor.online.selfTag && window.neonHarbor.online.selfTag.visible && window.neonHarbor.online.selfTag.userData.title === 'elite'), 'Andi sees his own tag + title above his head');
 
-// three more players (bots over WebSocket) with Ksatria, Pangeran and Raja, standing in front of Budi
+// three more players (bots over WebSocket) with Novice, Master and Legend, standing in front of Budi
 const { default: WebSocket } = await import(path.join(root, 'node_modules/ws/wrapper.mjs'));
 const api = async (method, url, body, tok) => (await fetch(base + url.slice(1), { method, headers: { 'content-type': 'application/json', ...(tok ? { authorization: `Bearer ${tok}` } : {}) }, body: body ? JSON.stringify(body) : undefined })).json();
 const bpos = await B.page.evaluate(() => { const g = window.neonHarbor; const h = g.player.body.heading; return { x: g.player.x, z: g.player.z, h }; });
@@ -183,7 +183,7 @@ const dx = (fx - bp.x) / len; const dz = (fz - bp.z) / len;
 const tick = setInterval(() => { for (const b of bots) b.ws.send(JSON.stringify({ t: 's', x: bp.x + dx * 3 - dz * b.side, z: bp.z + dz * 3 + dx * b.side, y: 0, h: Math.atan2(-dx, -dz), sp: 0, w: 'fists' })); }, 100);
 await B.page.waitForFunction(() => [...window.neonHarbor.online.remotes.values()].filter((r) => r.title).length >= 4, null, { timeout: 20000 });
 const titles = await B.page.evaluate(() => [...window.neonHarbor.online.remotes.values()].map((r) => `${r.name}:${r.title}`).sort());
-ok(['Andi:bangsawan', 'Kirana:ksatria', 'Prabu:pangeran', 'Sultan:raja'].every((x) => titles.includes(x)), `Budi sees 4 tiers (${titles.join(', ')})`);
+ok(['Andi:elite', 'Kirana:novice', 'Prabu:master', 'Sultan:legend'].every((x) => titles.includes(x)), `Budi sees 4 tiers (${titles.join(', ')})`);
 await A.page.evaluate(({ x, z, dx, dz }) => { const g = window.neonHarbor; g.placePlayer(x + dx * 3 + dz * 4.5, z + dz * 3 - dx * 4.5, 0); }, { x: bp.x, z: bp.z, dx, dz });
 await sleep(1500);
 await B.page.evaluate(() => { const g = window.neonHarbor; for (let i = 0; i < 4; i += 1) g.online.update(0.1); });
@@ -195,7 +195,7 @@ for (const b of bots) b.ws.close();
 await P.keyboard.press('KeyB');
 await P.locator('#shop-body .shop-tabs button', { hasText: 'Top Up' }).click();
 const prog = await P.locator('.gelar-prog').innerText();
-ok(/Rp190\.000 lagi ke gelar\s*Adipati/i.test(prog.replace(/\s+/g, ' ')), `Top Up tab progress: "${prog.replace(/\s+/g, ' ')}"`);
+ok(/Rp190\.000 lagi ke gelar\s*Pro/i.test(prog.replace(/\s+/g, ' ')), `Top Up tab progress: "${prog.replace(/\s+/g, ' ')}"`);
 ok((await P.locator('.gelar-row').count()) === 5, 'Top Up tab lists all 5 gelar');
 await P.evaluate(() => { document.querySelector('.gelar-box').scrollIntoView({ block: 'start' }); });
 await shot(P, `${outDir}/10-gelar-toko.png`);

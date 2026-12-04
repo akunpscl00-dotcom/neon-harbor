@@ -79,11 +79,11 @@ Mode Demo server), so a player can't fake it. Edit names/thresholds/colours in `
 
 | Gelar | Total top up | Warna |
 | --- | --- | --- |
-| Ksatria | Rp100.000+ | kuning |
-| Bangsawan | Rp250.000+ | hijau |
-| Adipati | Rp500.000+ | biru |
-| Pangeran | Rp750.000+ | ungu |
-| Raja | Rp1.000.000+ | merah, glow + mahkota |
+| Novice | Rp100.000+ | kuning |
+| Elite | Rp250.000+ | hijau |
+| Pro | Rp500.000+ | biru |
+| Master | Rp750.000+ | ungu |
+| Legend | Rp1.000.000+ | merah, glow + mahkota |
 
 Shown above name tags (others and yourself), in chat, on the title screen account line and in
 Toko > Top Up (progress + table). Reaching a new tier shows "Gelar baru: X!" and tells the room.
