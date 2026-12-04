@@ -101,6 +101,46 @@ export class Menu {
     this.maintLine();
     this.langPill();
     this.installPill();
+    this.fitTitleMenu();
+  }
+
+  /** Phone landscape: the title menu can be taller than the screen, so cap its height and let it scroll. */
+  fitTitleMenu() {
+    const menu = $('title-menu');
+    const title = $('title');
+    if (!menu || !title) return;
+    if (!this.fitWired) {
+      this.fitWired = true;
+      const refit = () => { if (!title.classList.contains('hidden')) this.fitTitleMenu(); };
+      window.addEventListener('resize', refit);
+      window.addEventListener('orientationchange', () => setTimeout(refit, 250));
+      menu.addEventListener('scroll', () => this.titleMoreHint(), { passive: true });
+    }
+    menu.style.maxHeight = 'none';
+    let used = 0;
+    for (const el of title.children) {
+      if (el === menu) continue;
+      const cs = getComputedStyle(el);
+      if (cs.position === 'absolute' || cs.position === 'fixed' || cs.display === 'none') continue;
+      used += el.getBoundingClientRect().height + (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0);
+    }
+    const foot = title.querySelector('.title-foot');
+    const footH = foot ? foot.getBoundingClientRect().height + 12 : 0;
+    const avail = Math.floor(window.innerHeight - used - footH - 16);
+    const full = menu.scrollHeight;
+    if (full > avail) menu.style.maxHeight = `${Math.max(120, avail)}px`;
+    else menu.style.maxHeight = '';
+    this.titleMoreHint();
+  }
+
+  titleMoreHint() {
+    const menu = $('title-menu');
+    if (!menu) return;
+    const more = menu.scrollHeight - menu.clientHeight - menu.scrollTop > 4;
+    menu.classList.toggle('more-below', more);
+    let hint = $('title-more');
+    if (!hint) { hint = document.createElement('div'); hint.id = 'title-more'; hint.setAttribute('aria-hidden', 'true'); menu.after(hint); }
+    hint.classList.toggle('on', more);
   }
 
   /** Small "Instal Game" pill at the top-left of the title screen (hidden when already installed). */
@@ -319,6 +359,14 @@ export class Menu {
 
   markTitle() {
     this.titleButtons.forEach((b, i) => b.classList.toggle('sel', i === this.titleIndex));
+    const b = this.titleButtons[this.titleIndex];
+    const menu = $('title-menu');
+    if (b && menu && menu.scrollHeight > menu.clientHeight + 1) {
+      const top = b.offsetTop - menu.offsetTop;
+      if (top < menu.scrollTop) menu.scrollTop = top;
+      else if (top + b.offsetHeight > menu.scrollTop + menu.clientHeight) menu.scrollTop = top + b.offsetHeight - menu.clientHeight;
+      this.titleMoreHint();
+    }
   }
 
   titleKey(code) {

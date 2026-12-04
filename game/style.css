@@ -90,6 +90,13 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #1a1026; fon
 .logo-harbor { display: block; font-size: 96px; font-weight: 900; font-style: italic; background: linear-gradient(180deg, #ffe08a, #ff8a5b 60%, #d9437a); -webkit-background-clip: text; background-clip: text; color: transparent; letter-spacing: 10px; filter: drop-shadow(0 5px 0 #3b0a2a); }
 .logo-sub { font-size: 22px; letter-spacing: 16px; color: var(--teal); margin-top: 18px; text-shadow: 0 0 10px #0ff8; }
 .menu { display: flex; flex-direction: column; gap: 10px; min-width: 300px; }
+#title-menu { overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; touch-action: pan-y; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #ffc85766 transparent; flex-shrink: 0; padding: 2px; }
+#title-menu button { flex-shrink: 0; }
+#title-menu.more-below { -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 46px), rgba(0,0,0,.25)); mask-image: linear-gradient(180deg, #000 calc(100% - 46px), rgba(0,0,0,.25)); }
+#title-more { pointer-events: none; height: 0; position: relative; width: 100%; }
+#title-more::after { content: ''; position: absolute; left: 50%; top: -20px; width: 12px; height: 12px; margin-left: -6px; border-right: 3px solid var(--gold); border-bottom: 3px solid var(--gold); transform: rotate(45deg); opacity: 0; transition: opacity .2s; animation: titleMore 1.2s ease-in-out infinite; }
+#title-more.on::after { opacity: .9; }
+@keyframes titleMore { 0%,100% { translate: 0 0; } 50% { translate: 0 4px; } }
 .menu button, .panel button { pointer-events: auto; font-family: var(--font); font-size: 22px; padding: 10px 24px; background: var(--shade); color: var(--ink); border: 2px solid #fff3; border-radius: 4px; cursor: pointer; letter-spacing: 2px; text-align: left; }
 .menu button:hover, .menu button.sel, .panel button:hover { border-color: var(--gold); color: var(--gold); background: rgba(60, 20, 60, 0.8); }
 .menu button:disabled { opacity: 0.35; cursor: default; }

@@ -16,6 +16,7 @@ export const BULLETIN = [
       'Pemberitahuan saat pemain masuk: semua pemain muncul kecil "Nama Memasuki Kota". LEGEND, MYTHIC, Co-GM (Wakil GM 1-6) & GM dapat efek khusus, makin tinggi gelarnya makin keren. LEGEND & MYTHIC pakai suara singkat, Co-GM & GM suara lebih meriah. Pilih "Efek senjata: Rendah" di Pengaturan kalau HP berat.',
       'Pilih Server + indikator ping: pilih sendiri Server 1-1 sampai 1-10 (maks 25 pemain per server) dengan bar keramaian (hijau sepi, kuning ramai, merah hampir penuh) dan ping dalam ms. Ada juga pilihan Otomatis.',
       'Tombol Instal Game di menu awal: pasang Neon Harbor di layar utama HP, biar bisa dibuka kayak aplikasi dengan layar penuh. Kalau tombolnya cuma munculin petunjuk, ikuti langkahnya (Chrome: menu \u22ee > Instal aplikasi, iPhone Safari: Bagikan > Tambah ke Layar Utama).',
+      'Menu awal bisa di-scroll di HP: kalau pilihannya nggak muat di layar, geser ke atas/bawah buat lihat Kredit, Bahasa, dan lainnya.',
     ],
   },
   {
