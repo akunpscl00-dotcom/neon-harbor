@@ -148,7 +148,7 @@ export async function testSocial(ok) {
   const b = s.boards(w);
   const all = b.boards.flatMap((x) => x.top || x.rows || []);
   ok(!all.some((x) => x.id === GM_ID), 'GM is not on the leaderboards');
-  ok(b.boards.map((x) => x.id).join() === 'kaya,misi,bos,geng', 'boards: Terkaya, Misi Terbanyak, Pemburu Bos, Perang Geng (never by top-up spend)');
+  ok(b.boards.map((x) => x.id).join() === 'kaya,misi,bos,geng,om', 'boards: Terkaya, Misi Terbanyak, Pemburu Bos, Perang Geng, Misi Online (never by top-up spend)');
   const wk = weekKey(now);
   now = Date.parse(`${wk}T00:00:00Z`) + 7 * 24 * 3600_000; // next Monday
   const richest = Object.values(db.players).filter((p) => p.id !== GM_ID).sort((x, y) => y.cash - x.cash)[0];

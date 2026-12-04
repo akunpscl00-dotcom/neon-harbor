@@ -191,6 +191,7 @@ function extraProfile(p, gm) {
     mods: gm ? GARAGE_MODS.map((m) => m.id) : p.mods || [],
     carMods: p.carMods || {},
     gang: p.gang && db.gangs && db.gangs[p.gang] ? { id: p.gang, tag: db.gangs[p.gang].tag, name: db.gangs[p.gang].name, leader: db.gangs[p.gang].leader === p.id } : null,
+    omLevel: p.om || 0,
     playMin: Math.floor((p.playSec || 0) / 60),
     newbie: !gm && (p.playSec || 0) < PVP.newbieMin * 60,
     heistReadyIn: Math.max(0, (p.heistAt || 0) + HEIST.cooldownMin * 60_000 - Date.now()),
@@ -574,6 +575,23 @@ async function api(req, res, url) {
     return;
   }
   if (route === 'POST /api/job/cancel') { p.job = null; persist(); send(res, 200, { ok: true }); return; }
+  // ---------------------------------------------------------------- v1.4.0 Misi Online + wilayah geng
+  if (route === 'GET /api/om') { send(res, 200, { om: social.omState(p), areas: social.areasPublic() }); return; }
+  if (route === 'POST /api/om/start') {
+    const r = social.omStart(p, body.level);
+    if (r.error) { send(res, r.status, { error: r.error }); return; }
+    send(res, 200, { ...r, om: social.omState(p) });
+    return;
+  }
+  if (route === 'POST /api/om/finish') {
+    if (body.cash != null) social.reportCash(p, Math.floor(Number(body.cash)));
+    const r = social.omFinish(p, body);
+    if (r.error) { send(res, r.status, { error: r.error, om: social.omState(p) }); return; }
+    send(res, 200, { ...r, om: social.omState(p), profile: publicProfile(p) });
+    return;
+  }
+  if (route === 'POST /api/om/cancel') { social.omCancel(p); send(res, 200, { ok: true, om: social.omState(p) }); return; }
+  if (route === 'GET /api/areas') { send(res, 200, { areas: social.areasPublic() }); return; }
   if (route === 'GET /api/daily') { send(res, 200, { daily: social.dailyState(p) }); return; }
   if (route === 'POST /api/daily/claim') {
     if (body.cash != null) social.reportCash(p, Math.floor(Number(body.cash)));
@@ -708,7 +726,7 @@ let clockOffset = process.env.NODE_ENV !== 'production' && process.env.EVENT_NOW
 const eventNow = () => Date.now() + clockOffset;
 const roomMembers = (room) => [...(rooms.get(room) || [])].map((ws) => clients.get(ws)?.player).filter(Boolean);
 const events = createEvents({ db, persist, isGM, notifyPlayer, broadcast, publicProfile, nowFn: eventNow, onStat: (p, k) => social.stat(p, k) });
-const social = createSocial({ db, persist, isGM, notifyPlayer, broadcast, publicProfile, clients, rooms, nowFn: eventNow });
+const social = createSocial({ db, persist, isGM, notifyPlayer, broadcast, publicProfile, clients, rooms, nowFn: eventNow, omAllowed: (p) => isGM(p) || (LOGIN_MODE === 'google' ? !!p.googleSub : LOGIN_MODE === 'guest') });
 social.setOwnsWeapon(ownsWeapon);
 setInterval(() => social.tick(), 5000).unref();
 /** Last position the server saw for an online player (for job / heist checks). */
@@ -757,7 +775,7 @@ wss.on('connection', (ws) => {
       const room = fr ? fr.room : pickRoom();
       rooms.get(room).add(ws);
       clients.set(ws, { player, room, tokenHash, state: null, lastChat: 0, chatCount: 0, hp: 100, allowJumpUntil: Date.now() + 5000 });
-      ws.send(JSON.stringify({ t: 'welcome', id: player.id, room, max: ROOM_SIZE, profile: publicProfile(player), near: fr ? fr.at : null }));
+      ws.send(JSON.stringify({ t: 'welcome', id: player.id, room, max: ROOM_SIZE, profile: publicProfile(player), near: fr ? fr.at : null, areas: social.areasPublic() }));
       roomTick(room);
       const hunt = events.huntOf(room);
       if (hunt) ws.send(JSON.stringify({ t: 'hunt', hunt }));
@@ -790,7 +808,7 @@ wss.on('connection', (ws) => {
       const got = social.onNpcKill(c, msg);
       if (got) ws.send(JSON.stringify({ t: 'wallet', profile: publicProfile(c.player), grant: { cash: got }, quiet: true }));
     } else if (msg.t === 'escape') {
-      social.onEscape(c);
+      social.onEscape(c, msg);
     } else if (msg.t === 'tp') {
       // respawn / hospital / garage: the next big jump is expected (max once per 5 s)
       if (!c.lastTp || Date.now() - c.lastTp > 5000) { c.lastTp = Date.now(); c.allowJumpUntil = Date.now() + 2500; }
