@@ -12,6 +12,8 @@ import WebSocket from 'ws';
 import { testSocial } from './test-social.js';
 import { testOM } from './test-om.js';
 import { testEmail } from './test-email.js';
+import { testAppearance } from './test-appearance.js';
+import { testCoGM } from './test-cogm.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FAKE_KEY = 'SB-Mid-server-TESTKEY-not-real';
@@ -701,6 +703,8 @@ async function testEvents() {
 
 try {
   await testEmail(ok, { call, waitUp, googleToken, CLIENT_ID });
+  await testAppearance(ok, { call, waitUp, startServer });
+  await testCoGM(ok, { call, waitUp, startServer, googleToken, CLIENT_ID });
   await testSocial(ok);
   await testOM(ok);
   await testEvents();

@@ -34,6 +34,7 @@ import { HOUSES, PREMIUM_ITEMS, TOPUP_PACKAGES, TITLES, GM_TITLE, findHouse, fin
 import { OLD_ITEMS, itemCurrency, itemPrice, WEAPON_SKINS, findSkin } from '../game/src/catalog.js';
 import { NEWBIE_TITLE, FIRST_TOPUP_PROMO, REGULAR_TOPUP_BONUS, promoTierFor, promoBonus, regularBonus } from '../game/src/catalog.js';
 import { COSTUMES, findCostume } from '../game/src/costumes.js';
+import { normalizeAppearance, encodeAppearance } from '../game/src/appearance.js';
 import { PVP, HEIST } from '../game/src/jobs.js';
 import { createEvents } from './events.js';
 import { createSocial } from './social.js';
@@ -60,6 +61,9 @@ const ENABLED_PAYMENTS = ['other_qris', 'gopay', 'shopeepay', 'bca_va', 'bni_va'
 const envList = (v) => String(v || '').split(',').map((x) => x.trim()).filter(Boolean);
 const GM_EMAILS = new Set(envList(process.env.GM_EMAILS).map((e) => e.toLowerCase()));
 const GM_SUBS = new Set(envList(process.env.GM_SUBS));
+// Co-GM moderators (owner's list, max 5): position in the list = number (Co-GM1..Co-GM5). Exact address,
+// so name+cogm1@gmail.com is its own account. Taking an email out of the env removes the title + powers.
+const CO_GM_EMAILS = envList(process.env.CO_GM_EMAILS).map((e) => e.toLowerCase()).slice(0, 5);
 const MAX_SESSIONS = 5;
 const ROOM_SIZE = 25;
 const TICK_MS = 100;
@@ -102,13 +106,22 @@ const countsForTitle = (o) => o.status === 'paid' && (o.via === 'midtrans' || (o
 /** A real account: Google, or an email account whose address was verified with an OTP code. */
 const hasAccount = (p) => !!(p && (p.googleSub || (p.emailAccount && p.emailVerified)));
 const isGM = (p) => !!(p && hasAccount(p) && LOGIN_MODE === 'google' && ((p.googleSub && GM_SUBS.has(p.googleSub)) || (p.email && p.emailVerified && GM_EMAILS.has(String(p.email).toLowerCase()))));
+/** Co-GM number 1..5, or 0. Only for a verified account (Google, or email after its OTP); never the GM. */
+const coGmNo = (p) => {
+  if (!p || !hasAccount(p) || LOGIN_MODE !== 'google' || isGM(p) || !p.email || !p.emailVerified) return 0;
+  const i = CO_GM_EMAILS.indexOf(String(p.email).toLowerCase());
+  return i >= 0 ? i + 1 : 0;
+};
+/** GM or Co-GM: owns every weapon, weapon skin and costume (computed, so future items too). */
+const ownsAll = (p) => isGM(p) || coGmNo(p) > 0;
+const WEAPON_ITEMS = () => PREMIUM_ITEMS.filter((i) => i.permanent && (i.weapons || []).length).map((i) => i.id);
 for (const p of Object.values(db.players)) p.spent = 0;
 for (const o of Object.values(db.orders)) {
   const p = db.players[o.playerId];
   if (p && !isGM(p) && countsForTitle(o)) p.spent += Math.max(0, Math.round(Number(o.amount) || 0));
 }
 // GM outranks every spender title and replaces it
-const titleId = (p) => { if (isGM(p)) return GM_TITLE.id; const t = titleFor(p.spent || 0); return t ? t.id : (p.starterTitle === NEWBIE_TITLE.id ? NEWBIE_TITLE.id : null); };
+const titleId = (p) => { if (isGM(p)) return GM_TITLE.id; if (coGmNo(p)) return `cogm${coGmNo(p)}`; const t = titleFor(p.spent || 0); return t ? t.id : (p.starterTitle === NEWBIE_TITLE.id ? NEWBIE_TITLE.id : null); };
 function newSession(p) {
   const token = crypto.randomBytes(24).toString('hex');
   const h = hashToken(token);
@@ -185,11 +198,21 @@ function publicProfile(p) {
     // the owner's account: every house and every permanent item, no spend counted
     return { id: p.id, name: p.name, cash: p.cash, berlian: p.berlian, houses: HOUSES.map((h) => h.id), permanent: PREMIUM_ITEMS.map((i) => i.id), google: !!p.googleSub, account: true, via: p.googleSub ? 'google' : 'email', spent: 0, title: GM_TITLE.id, gm: true, ...extraProfile(p, true), owns: gmOwns() };
   }
-  return { id: p.id, name: p.name, cash: p.cash, berlian: p.berlian, houses: p.houses, permanent: p.permanent, google: !!p.googleSub, account: hasAccount(p), via: p.googleSub ? 'google' : p.emailAccount ? 'email' : 'tamu', spent: p.spent || 0, title: titleId(p), gm: false, ...extraProfile(p, false) };
+  const co = coGmNo(p);
+  const prof = { id: p.id, name: p.name, cash: p.cash, berlian: p.berlian, houses: p.houses, permanent: p.permanent, google: !!p.googleSub, account: hasAccount(p), via: p.googleSub ? 'google' : p.emailAccount ? 'email' : 'tamu', spent: p.spent || 0, title: titleId(p), gm: false, coGm: co, ...extraProfile(p, false) };
+  if (co) {
+    // Co-GM (20:20 WIB): owns all weapons, skins and costumes; shopping is free (shopFree), nothing can be passed on
+    prof.permanent = [...new Set([...(p.permanent || []), ...WEAPON_ITEMS()])];
+    prof.costumes = COSTUMES.map((c) => c.id);
+    prof.skins = WEAPON_SKINS.map((x) => x.id);
+    prof.shopFree = true;
+    prof.spent = 0;
+  }
+  return prof;
 }
 /** Does the account own this weapon (through a permanent shop item)? GM owns all. */
 function ownsWeapon(p, weapon) {
-  if (isGM(p)) return true;
+  if (ownsAll(p)) return true;
   return (p.permanent || []).some((id) => { const it = findPremium(id); return it && (it.weapons || []).includes(weapon); });
 }
 /** Costumes, worn costume, weapon skins and first-top-up promo status (events branch). GM owns every costume and skin. */
@@ -197,6 +220,7 @@ function extraProfile(p, gm) {
   return {
     costumes: gm ? COSTUMES.map((c) => c.id) : p.costumes || [],
     costume: p.costume || null,
+    look: p.look ? normalizeAppearance(p.look) : null,
     skins: gm ? WEAPON_SKINS.map((x) => x.id) : p.skins || [],
     skinOn: p.skinOn || {},
     starterTitle: p.starterTitle || null,
@@ -641,7 +665,16 @@ async function api(req, res, url) {
       send(res, 200, { profile: publicProfile(p), grant: { item: item.id }, currency, price: 0 });
       return;
     }
-    if (owned) { send(res, 409, { error: house ? 'rumah ini sudah punyamu' : 'sudah punya' }); return; }
+    if (owned || (coGmNo(p) && item && item.permanent && (item.weapons || []).length)) { send(res, 409, { error: house ? 'rumah ini sudah punyamu' : 'sudah punya' }); return; }
+    if (coGmNo(p)) {
+      // Co-GM: everything in the shop is free for themselves (never deducted, never counted as spent);
+      // Koper Koin still converts into their own Koin, which they can't pass on to anyone
+      if (house) p.houses.push(house.id);
+      else { if (item.permanent) p.permanent.push(item.id); if (item.cash) p.cash += item.cash; }
+      persist(true);
+      send(res, 200, { profile: publicProfile(p), grant: house ? { house: house.id } : { item: item.id }, currency, price: 0 });
+      return;
+    }
     if (item && item.needs && !ownsWeapon(p, item.needs)) { send(res, 409, { error: `beli ${item.needs === 'bazooka' ? 'Basoka' : 'senjatanya'} dulu` }); return; }
     if (currency === 'koin') {
       if (body.cash != null) social.reportCash(p, Math.floor(Number(body.cash)));
@@ -735,7 +768,7 @@ async function api(req, res, url) {
     const sk = findSkin(body.id);
     if (!sk) { send(res, 400, { error: 'skin tidak ada' }); return; }
     p.skins = p.skins || [];
-    if (isGM(p) || p.skins.includes(sk.id)) { send(res, 409, { error: 'skin ini sudah punyamu' }); return; }
+    if (ownsAll(p) || p.skins.includes(sk.id)) { send(res, 409, { error: 'skin ini sudah punyamu' }); return; }
     if (p.berlian < sk.berlian) { send(res, 402, { error: 'Berlian kurang' }); return; }
     p.berlian -= sk.berlian;
     p.skins.push(sk.id);
@@ -748,7 +781,7 @@ async function api(req, res, url) {
     const weapon = String(body.weapon || '');
     const id = body.id ? String(body.id) : null;
     const sk = id ? findSkin(id) : null;
-    if (id && (!sk || sk.weapon !== weapon || !(isGM(p) || (p.skins || []).includes(id)))) { send(res, 403, { error: 'skin ini belum punyamu' }); return; }
+    if (id && (!sk || sk.weapon !== weapon || !(ownsAll(p) || (p.skins || []).includes(id)))) { send(res, 403, { error: 'skin ini belum punyamu' }); return; }
     p.skinOn = { ...(p.skinOn || {}) };
     if (id) p.skinOn[weapon] = id; else delete p.skinOn[weapon];
     persist();
@@ -772,7 +805,7 @@ async function api(req, res, url) {
     const c = findCostume(body.id);
     if (!c) { send(res, 400, { error: 'kostum tidak ada' }); return; }
     p.costumes = p.costumes || [];
-    if (isGM(p) || p.costumes.includes(c.id)) { send(res, 409, { error: 'kostum ini sudah punyamu' }); return; }
+    if (ownsAll(p) || p.costumes.includes(c.id)) { send(res, 409, { error: 'kostum ini sudah punyamu' }); return; }
     if (c.berlian === null) { send(res, 403, { error: `kostum ini cuma dari ${c.from}` }); return; }
     if (p.berlian < c.berlian) { send(res, 402, { error: 'Berlian kurang' }); return; }
     p.berlian -= c.berlian;
@@ -782,9 +815,18 @@ async function api(req, res, url) {
     send(res, 200, { profile: publicProfile(p) });
     return;
   }
+  if (route === 'POST /api/appearance') {
+    // Pilih Karakter: free, any time; every field must be one of the allowed values
+    const look = normalizeAppearance(body.look);
+    if (!look) { send(res, 400, { error: 'pilihan karakter tidak valid' }); return; }
+    p.look = look;
+    persist();
+    send(res, 200, { profile: publicProfile(p) });
+    return;
+  }
   if (route === 'POST /api/costume/wear') {
     const id = body.id ? String(body.id) : null;
-    if (id && !(isGM(p) ? findCostume(id) : (p.costumes || []).includes(id))) { send(res, 403, { error: 'kostum ini belum punyamu' }); return; }
+    if (id && !(ownsAll(p) ? findCostume(id) : (p.costumes || []).includes(id))) { send(res, 403, { error: 'kostum ini belum punyamu' }); return; }
     p.costume = id;
     persist();
     send(res, 200, { profile: publicProfile(p) });
@@ -827,7 +869,7 @@ let clockOffset = process.env.NODE_ENV !== 'production' && process.env.EVENT_NOW
 const eventNow = () => Date.now() + clockOffset;
 const roomMembers = (room) => [...(rooms.get(room) || [])].map((ws) => clients.get(ws)?.player).filter(Boolean);
 const events = createEvents({ db, persist, isGM, notifyPlayer, broadcast, publicProfile, nowFn: eventNow, onStat: (p, k) => social.stat(p, k) });
-const social = createSocial({ db, persist, isGM, notifyPlayer, broadcast, publicProfile, clients, rooms, nowFn: eventNow, omAllowed: (p) => isGM(p) || allowedOnline(p) });
+const social = createSocial({ db, persist, isGM, isCoGM: coGmNo, notifyPlayer, broadcast, publicProfile, clients, rooms, nowFn: eventNow, omAllowed: (p) => isGM(p) || allowedOnline(p) });
 social.setOwnsWeapon(ownsWeapon);
 setInterval(() => social.tick(), 5000).unref();
 /** Last position the server saw for an online player (for job / heist checks). */
@@ -939,14 +981,14 @@ setInterval(() => {
     const list = [];
     for (const ws of set) {
       const c = clients.get(ws);
-      if (c && c.state) list.push({ ...c.state, id: c.player.id, n: c.player.name, g: titleId(c.player), gm: isGM(c.player), k: c.player.costume || null, sk: (c.player.skinOn || {})[c.state.w] || null, cl: c.state.v ? social.carLook(c.player, c.state.v) : null, gt: c.player.gang && db.gangs[c.player.gang] ? db.gangs[c.player.gang].tag : null });
+      if (c && c.state) list.push({ ...c.state, id: c.player.id, n: c.player.name, g: titleId(c.player), gm: isGM(c.player), k: c.player.costume || null, ap: c.player.look ? encodeAppearance(c.player.look) : null, sk: (c.player.skinOn || {})[c.state.w] || null, cl: c.state.v ? social.carLook(c.player, c.state.v) : null, gt: c.player.gang && db.gangs[c.player.gang] ? db.gangs[c.player.gang].tag : null });
     }
     broadcast(roomId, { t: 'snap', ts: now, p: list });
   }
 }, TICK_MS);
 
 server.listen(PORT, () => {
-  console.log(`Neon Harbor server on :${PORT} | login: ${LOGIN_MODE} | GM: ${GM_EMAILS.size + GM_SUBS.size ? 'set' : 'none'} | top up: ${SERVER_KEY ? (IS_PRODUCTION ? 'Midtrans PRODUCTION' : 'Midtrans Sandbox') : DEMO_ALLOWED ? 'Mode Demo' : 'off'} | data: ${DB_FILE}`);
+  console.log(`Neon Harbor server on :${PORT} | login: ${LOGIN_MODE} | GM: ${GM_EMAILS.size + GM_SUBS.size ? 'set' : 'none'} | Co-GM: ${CO_GM_EMAILS.length} | top up: ${SERVER_KEY ? (IS_PRODUCTION ? 'Midtrans PRODUCTION' : 'Midtrans Sandbox') : DEMO_ALLOWED ? 'Mode Demo' : 'off'} | data: ${DB_FILE}`);
 });
 
 process.on('SIGTERM', () => { persist(true); process.exit(0); });

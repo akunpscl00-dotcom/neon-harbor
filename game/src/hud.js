@@ -12,7 +12,7 @@ export function titleBadge(id) {
   const t = findTitle(id);
   if (!t) return null;
   const s = document.createElement('span');
-  s.className = `gelar gelar-${t.id}`;
+  s.className = `gelar gelar-${t.id}${t.cogm ? ' gelar-cogm' : ''}`;
   s.style.setProperty('--gc', t.color);
   s.textContent = t.name;
   return s;

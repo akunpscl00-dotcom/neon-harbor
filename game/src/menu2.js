@@ -235,7 +235,7 @@ export const menuPhase2 = {
       this.row(body, `SEDANG PERANG · sisa ${mins(w.endsIn)}`, w.zones.map((z) => `${esc(z.name || z.id)}: ${z.owner ? `[${esc(z.owner)}]` : 'kosong'}`).join(' · '), []);
       for (const pt of w.points || []) this.row(body, `[${esc(pt.tag)}]`, `${pt.v} poin`, []);
     } else this.row(body, 'Perang berikutnya', w && w.startsIn != null ? `mulai ${mins(w.startsIn)} lagi · berdiri di zona taman untuk merebutnya` : '-', []);
-    if (on.gm) this.gmModeration(body);
+    if (on.gm || on.coGm) this.gmModeration(body);
   },
 
   /** Lapor a player: pick a reason, optional note. */
@@ -258,7 +258,8 @@ export const menuPhase2 = {
   // ------------------------------------------------------------ GM moderation (server checks GM)
   gmModeration(body) {
     const on = this.game.online;
-    this.head(body, 'Moderasi GM: laporan, curang, bisu, kick, blokir');
+    const co = on.coGm;
+    this.head(body, co ? `Moderasi Co-GM${co}: laporan, curang, bisu, kick, blokir, pengumuman` : 'Moderasi GM: laporan, curang, bisu, kick, blokir');
     const d = on.modData;
     if (!d) { on.modCmd('reports'); this.row(body, 'Memuat laporan...', '', []); return; }
     const box = document.createElement('div');
@@ -268,8 +269,10 @@ export const menuPhase2 = {
     box.innerHTML = `<label>Pemain <select id="md-who">${opts}</select></label>
       <label>Bisu (menit) <input id="md-min" value="30" maxlength="5"></label>
       <label>Alasan <input id="md-why" maxlength="80" value="melanggar aturan"></label>
-      <button id="md-mute">Bisukan</button> <button id="md-unmute">Buka bisu</button> <button id="md-kick">Kick</button> <button id="md-ban">Blokir akun</button> <button id="md-unban">Buka blokir</button> <button id="md-reload">Muat ulang</button>`;
+      <button id="md-mute">Bisukan</button> <button id="md-unmute">Buka bisu</button> <button id="md-kick">Kick</button> <button id="md-ban">Blokir akun</button> <button id="md-unban">Buka blokir</button> <button id="md-reload">Muat ulang</button>
+      ${co ? '<label>Pengumuman <input id="md-text" maxlength="160" placeholder="contoh: Event Berburu mulai 20:00 WIB"></label> <button id="md-announce">Umumkan</button><p class="note small">Co-GM cuma bisa moderasi. Tidak bisa menindak GM atau Co-GM lain. Semua tindakanmu tercatat dan dilihat GM.</p>' : ''}`;
     body.appendChild(box);
+    if (co) box.querySelector('#md-announce').onclick = () => { on.modCmd('announce', { text: v('#md-text') }); box.querySelector('#md-text').value = ''; };
     const v = (id) => box.querySelector(id).value;
     const cmd = (op, extra = {}) => { on.modCmd(op, { id: v('#md-who'), reason: v('#md-why'), ...extra }); setTimeout(() => on.modCmd('reports'), 300); };
     box.querySelector('#md-mute').onclick = () => cmd('mute', { minutes: Number(v('#md-min')) });
@@ -283,8 +286,15 @@ export const menuPhase2 = {
       this.row(body, `${esc(r.fromName || r.from)} &rarr; ${esc(r.targetName || r.target)} · ${esc(r.reason)}`, `${esc(r.note || '')} ${r.chat && r.chat.length ? `· chat: "${esc(r.chat.slice(-2).map((x) => x.text || x).join(' / '))}"` : ''} · ${esc((r.at || '').slice(0, 16).replace('T', ' '))} · ${r.status || 'baru'}`, r.status === 'selesai' ? [] : [['Selesai', false, () => cmd('resolve', { report: r.id })]]);
     }
     if (!(d.reports || []).length) this.row(body, 'Belum ada laporan', '', []);
-    this.head(body, 'Wilayah geng (GM)');
-    if (!on.gmAreas) { on.modCmd('areas'); this.row(body, 'Memuat wilayah...', '', []); } else {
+    if (!co) {
+      this.head(body, 'Catatan tindakan Co-GM');
+      if (!on.staffLog) { on.modCmd('staffLog'); this.row(body, 'Memuat catatan...', '', []); } else {
+        for (const x of on.staffLog.slice(0, 15)) this.row(body, `${esc(x.role)} ${esc(x.by || x.gm)} · ${esc(x.op)}${x.targetName ? ` &rarr; ${esc(x.targetName)}` : ''}`, `${x.min ? `${x.min} menit · ` : ''}${x.text ? `"${esc(x.text)}" · ` : ''}${esc(new Date(Date.parse(x.at) + 7 * 3600_000).toISOString().slice(0, 16).replace('T', ' '))} WIB`, []);
+        if (!on.staffLog.length) this.row(body, 'Belum ada tindakan Co-GM', '', []);
+      }
+    }
+    if (!co) this.head(body, 'Wilayah geng (GM)');
+    if (co) { /* geng areas: GM only */ } else if (!on.gmAreas) { on.modCmd('areas'); this.row(body, 'Memuat wilayah...', '', []); } else {
       for (const x of on.gmAreas) this.row(body, `[${esc(x.tag)}] ${esc(x.name)} · level ${x.level}`, x.area ? `ukuran ${esc(x.area.tier)} · r ${x.area.r} m · (${Math.round(x.area.x)}, ${Math.round(x.area.z)})` : x.off ? 'DICABUT GM' : 'belum punya wilayah', [
         x.off ? ['Pulihkan', false, () => { on.modCmd('areaRestore', { gang: x.gang }); setTimeout(() => on.modCmd('areas'), 300); }] : ['Cabut wilayah', !x.area, () => { on.modCmd('areaRemove', { gang: x.gang }); setTimeout(() => on.modCmd('areas'), 300); }],
       ]);

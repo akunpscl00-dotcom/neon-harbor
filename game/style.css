@@ -302,3 +302,31 @@ html.touch #title-lang { top: 8px; right: 8px; } html.touch #title-lang button {
 #login .otp-boxes input.otp:focus { border-color: var(--gold); box-shadow: 0 0 8px #ffd23f88; }
 @media (max-width: 420px) { #login .otp-boxes { gap: 5px; } #login .otp-boxes input.otp { width: 38px; height: 48px; font-size: 22px; } }
 #login .note.err { color: #ff8a8a; }
+
+/* Pilih Karakter */
+#charpick { pointer-events: auto; z-index: 35; background: rgba(14, 6, 26, 0.86); padding: 12px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; }
+#charpick.hidden { display: none; }
+#charpick .cp-panel { height: auto; max-height: 100%; max-width: 760px; width: 100%; box-sizing: border-box; overflow-y: auto; padding-bottom: 12px; }
+#charpick .cp-body { display: flex; gap: 14px; padding: 10px 16px; align-items: flex-start; }
+#charpick .cp-view { flex: 0 0 240px; text-align: center; }
+#charpick #cp-canvas { width: 240px; height: 300px; display: block; border-radius: 8px; background: radial-gradient(circle at 50% 40%, #3b1d5c, #12081f); touch-action: none; }
+#charpick .cp-opts { flex: 1; min-width: 0; }
+#charpick .cp-row { margin: 0 0 10px; }
+#charpick .cp-label { font-size: 13px; letter-spacing: 1px; color: var(--gold); margin-bottom: 5px; text-transform: uppercase; }
+#charpick .cp-choices { display: flex; flex-wrap: wrap; gap: 6px; }
+#charpick .cp-choices button { padding: 8px 12px; min-height: 40px; font-size: 15px; margin: 0; }
+#charpick .cp-choices button.on { border-color: var(--gold); color: var(--gold); background: rgba(60, 20, 60, 0.9); }
+#charpick .cp-choices.sw button { width: 38px; height: 38px; min-height: 38px; padding: 0; border-radius: 50%; border: 3px solid #fff3; }
+#charpick .cp-choices.sw button.on { border-color: var(--gold); box-shadow: 0 0 10px var(--gold); }
+#charpick .cp-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; padding: 0 16px; }
+#charpick .cp-actions button { min-width: 120px; min-height: 44px; margin: 0; }
+#charpick #cp-msg { text-align: center; margin: 4px 16px 10px; }
+@media (max-width: 640px) {
+  #charpick .cp-body { flex-direction: column; align-items: center; padding: 8px 10px; }
+  #charpick .cp-view { flex: none; }
+  #charpick #cp-canvas { width: 200px; height: 230px; }
+  #charpick .cp-opts { width: 100%; }
+}
+/* Co-GM moderators: teal, double edge, small round badge, no animation (plainer than GM) */
+.gelar-cogm { position: relative; padding-left: 18px; color: #e6fffd; background: #062a2a; border: 2px solid #19c9c0; outline: 1px solid #8ff8f0; outline-offset: -4px; }
+.gelar-cogm::before { content: 'M'; position: absolute; left: 3px; top: 50%; transform: translateY(-50%); width: 12px; height: 12px; border-radius: 50%; background: #19c9c0; color: #04201f; font-size: 8px; line-height: 12px; text-align: center; font-weight: 900; }

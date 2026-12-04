@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { PLAYER, WEAPONS, WEAPON_ORDER, emptyAmmo } from './config.js';
 import { Human } from './human.js';
+import { loadLocalAppearance } from './appearance.js';
 import { vehicles } from './vehicle.js';
 import { isDown, wasPressed, axis, getMouse } from './input.js';
 import { play, cycleRadio } from './audio.js';
@@ -16,6 +17,7 @@ export class Player {
     this.body = new Human(game.scene, 'player', x, z);
     this.body.health = PLAYER.maxHealth;
     this.body.isPlayer = true;
+    { const look = (game.online && game.online.profile && game.online.profile.look) || loadLocalAppearance(); if (look) this.body.setAppearance(look); }
     this.vehicle = null;
     this.armor = 0;
     this.ammo = emptyAmmo();

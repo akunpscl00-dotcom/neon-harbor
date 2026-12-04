@@ -1,4 +1,5 @@
 // Menus: the title screen, the pause menu (map, story, stats, settings, controls, save/load) and the Lockbox Arms shop.
+import { showCharacter } from './charpick.js';
 import { WEAPONS, VEHICLES } from './config.js';
 import { HOUSES, PREMIUM_ITEMS, TOPUP_PACKAGES, TITLES, WEAPON_SKINS, FIRST_TOPUP_PROMO, findHouse, findTitle, nextTitle, rupiah, itemCurrency, itemPrice, regularBonusPct } from './catalog.js';
 import { COSTUMES, SHOP_COSTUMES, findCostume } from './costumes.js';
@@ -69,6 +70,7 @@ export class Menu {
       ] : []),
       ...(on && on.loginMode === 'google' && on.loggedIn
         ? [[tr(`Log out (${on.profile.name})`, `Keluar akun (${on.profile.name})`), () => this.logout(), false]] : []),
+      [tr('Change Character', 'Ubah Karakter'), () => showCharacter(this.game, () => this.showTitle()), false],
       [tr('Patch Notes', 'Info Pembaruan'), () => this.openBulletin(), false],
       [tr('Terms & Policies', 'Syarat & Kebijakan'), () => window.open('legal/syarat.html', '_blank', 'noopener'), false],
       [t('Controls'), () => this.openInfo('controls'), false],
@@ -219,6 +221,9 @@ export class Menu {
   }
 
   // ---- account panel (Daftar Baru / Masuk: Google or Email + OTP) ----
+  /** Pilih Karakter / Ubah Karakter. */
+  pickCharacter(after, opts) { return showCharacter(this.game, after, opts); }
+
   showLogin(after, mode) {
     const on = this.game.online;
     return showAccount(this, after, mode || (on && on.emailMode === 'on' ? 'register' : 'login'));
@@ -352,6 +357,7 @@ export class Menu {
       const buttons = [
         ['Resume', () => g.resume()],
         ['Save game', () => { g.saveGame(); this.renderPause(); }],
+        [tr('Change Character', 'Ubah Karakter'), () => showCharacter(g, () => this.renderPause())],
         ['Load last save', () => g.continueGame(), !save],
         ['Quit to title', () => g.quitToTitle()],
       ];
@@ -500,7 +506,7 @@ export class Menu {
     try {
       if (on.available && on.profile) {
         await on.buy(item.id, koin ? 'koin' : 'berlian');
-        if (koin && !on.gm) g.addMoney(-itemPrice(item));
+        if (koin && !on.shopFree) g.addMoney(-itemPrice(item));
       } else {
         if (!koin) { this.say('Barang Berlian butuh Main Online'); return; }
         if (g.money < itemPrice(item)) { play('fail'); this.say('Koin kurang'); return; }
@@ -518,7 +524,7 @@ export class Menu {
     const g = this.game;
     const { owned, needs } = this.itemState(item);
     const koin = itemCurrency(item) === 'koin';
-    const broke = koin ? g.money < itemPrice(item) : g.online.berlian < itemPrice(item);
+    const broke = g.online.shopFree ? false : koin ? g.money < itemPrice(item) : g.online.berlian < itemPrice(item);
     const w = item.weapons && WEAPONS[item.weapons[0]];
     const sub = [item.desc, w && !item.ammo?.grenade ? `kelas ${w.tier}/8` : '', needs ? `butuh ${needs}` : ''].filter(Boolean).join(' · ');
     this.row(body, `${item.name}${owned ? ' (punya)' : ''}`, sub, [[this.priceLabel(item), owned || needs || broke || (item.armor && g.player.armor >= 100), (b) => this.buyItem(item, b)]]);
@@ -635,18 +641,19 @@ export class Menu {
       const canOnline = on.available && on.profile;
       const buy = async (b) => {
         b.disabled = true;
-        if (g.money < h.cash) { play('fail'); this.say('Koin kurang'); return; }
+        const free = canOnline && on.shopFree;
+        if (!free && g.money < h.cash) { play('fail'); this.say('Koin kurang'); return; }
         if (canOnline) {
           try { await on.buy(h.id, 'koin'); } catch (e) { play('fail'); this.say(e.message); return; }
         }
-        g.addMoney(-h.cash);
+        if (!free) g.addMoney(-h.cash);
         g.houses.add(h.id);
         g.places.refreshHouses();
         play('cash');
         g.saveGame();
         this.say(`Selamat, ${h.name} sekarang punyamu!`);
       };
-      this.row(body, h.name, sub, [[`&#9679; ${h.cash.toLocaleString('id-ID')} Koin`, g.money < h.cash, (b) => buy(b)]]);
+      this.row(body, h.name, sub, [[`&#9679; ${h.cash.toLocaleString('id-ID')} Koin`, !(canOnline && on.shopFree) && g.money < h.cash, (b) => buy(b)]]);
     }
     this.head(body, 'Mobil (Koin) · punya selamanya, panggil dari sini');
     for (const item of PREMIUM_ITEMS.filter((i) => i.cat === 'mobil')) {

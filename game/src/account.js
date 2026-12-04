@@ -2,6 +2,7 @@
 // (6 boxes, 10 minute code, kirim ulang after 60 s) and "Lupa password". All text Indonesian/English.
 import { play } from './audio.js';
 import { tr } from './i18n.js';
+import { showCharacter } from './charpick.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -31,8 +32,10 @@ export async function showAccount(menu, after, mode = 'register', st = {}) {
     close();
     if (note) game.hud.feed(note);
     menu.showTitle();
-    if (after) after();
-    else if (j) menu.bulletinOnce();
+    const next = () => { if (after) after(); else if (j) menu.bulletinOnce(); };
+    // new account (no look saved yet): Pilih Karakter first
+    if (on.profile && !on.profile.look) showCharacter(game, () => { menu.showTitle(); next(); }, { first: true });
+    else next();
   };
   const fail = (e, msgEl) => {
     play('fail');

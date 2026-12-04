@@ -2,6 +2,17 @@
 // (and any time from the title screen). Add a new entry on top for every update.
 export const BULLETIN = [
   {
+    version: '1.4.1',
+    date: '2026-12-04',
+    title: 'Pilih Karakter, Panduan Misi & Senjata Baru',
+    changes: [
+      'Co-GM: GM bisa menunjuk sampai 5 moderator (gelar Co-GM1 sampai Co-GM5, warna teal di bawah GM). Co-GM bantu jaga kota: lihat laporan dan catatan curang, bisukan, kick, blokir/buka blokir pemain, dan kirim pengumuman. Co-GM tidak bisa menindak GM atau Co-GM lain, dan semua tindakannya tercatat untuk GM.',
+      'Co-GM punya semua senjata, skin dan kostum, dan belanja di toko gratis untuk dirinya sendiri. Tapi Co-GM tidak bisa memberi Koin/Berlian/barang ke siapa pun, tidak bisa dirampok, tidak dapat Koin dari misi/kerja/PvP, dan tidak ikut peringkat.',
+      'Pilih Karakter: habis daftar, pilih tampilanmu sendiri. Laki-laki atau Perempuan, warna kulit, warna rambut, baju (Laki-laki: Hoodie, Kaos, Kemeja / Perempuan: Tanktop, Hoodie, Kemeja), lengan panjang/pendek, celana panjang/pendek, plus warna baju dan celana. Ada tombol Acak.',
+      'Tampilanmu kelihatan juga oleh pemain lain di Main Online, dan dipakai juga di mode cerita. Ganti kapan saja gratis lewat "Ubah Karakter" di menu utama atau menu jeda (tab Game). Kalau pakai kostum, kostumnya tampil di atas baju pilihanmu.',
+    ],
+  },
+  {
     version: '1.4.0',
     date: '2026-12-04',
     title: 'Misi Online 50 Level & Wilayah Geng',

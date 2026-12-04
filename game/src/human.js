@@ -1,6 +1,7 @@
 // Low-poly people: the player, pedestrians, police officers and gang members share this body.
 import * as THREE from 'three';
 import { WEAPONS } from './config.js';
+import { lookOf } from './appearance.js';
 
 const geo = {
   torso: new THREE.BoxGeometry(0.56, 0.66, 0.3),
@@ -33,6 +34,29 @@ const cgeo = {
   halo: new THREE.TorusGeometry(0.2, 0.025, 6, 18),
 };
 cgeo.cape.translate(0, -0.47, 0);
+
+// Pilih Karakter outfit parts (see appearance.js)
+const ogeo = {
+  sleeve: new THREE.BoxGeometry(0.19, 0.27, 0.2),
+  shorts: new THREE.BoxGeometry(0.235, 0.42, 0.255),
+  shoe: new THREE.BoxGeometry(0.23, 0.1, 0.3),
+  hood: new THREE.BoxGeometry(0.4, 0.2, 0.16),
+  pocket: new THREE.BoxGeometry(0.34, 0.14, 0.02),
+  string: new THREE.BoxGeometry(0.02, 0.16, 0.02),
+  collar: new THREE.BoxGeometry(0.36, 0.06, 0.32),
+  buttons: new THREE.BoxGeometry(0.03, 0.6, 0.02),
+  strap: new THREE.BoxGeometry(0.08, 0.06, 0.31),
+  neckline: new THREE.BoxGeometry(0.28, 0.12, 0.02),
+  hairBack: new THREE.BoxGeometry(0.31, 0.36, 0.07),
+  hairSide: new THREE.BoxGeometry(0.04, 0.26, 0.24),
+};
+ogeo.sleeve.translate(0, -0.12, 0);
+ogeo.shorts.translate(0, -0.2, 0);
+function shade(hex, f) {
+  const c = new THREE.Color(hex);
+  c.multiplyScalar(f);
+  return `#${c.getHexString()}`;
+}
 const glowMats = new Map();
 function glow(color) {
   if (!glowMats.has(color)) glowMats.set(color, new THREE.MeshBasicMaterial({ color }));
@@ -147,23 +171,50 @@ export class Human {
     const id = costume ? costume.id : null;
     if (id === this.costumeId) return;
     this.costumeId = id;
+    this.costume = costume;
+    this.applyLook();
+  }
+
+  /** The player's own look from Pilih Karakter (appearance.js object). A costume is still drawn over it. */
+  setAppearance(appearance) {
+    const L = lookOf(appearance);
+    this.outfit = L;
+    this.baseLook = { ...this.baseLook, shirt: L.shirt, pants: L.pants, skin: L.skin, hair: L.hair };
+    this.head.material = mat(L.skin);
+    this.applyLook();
+  }
+
+  applyLook() {
+    const costume = this.costume || null;
     for (const m of this.costumeParts) m.parent && m.parent.remove(m);
     this.costumeParts = [];
     const base = this.baseLook;
     const look = costume ? { ...base, ...costume.look } : base;
+    const O = this.outfit || null;
     this.torso.material = mat(look.shirt);
     this.armL.material = mat(look.jacket ?? look.shirt);
     this.armR.material = mat(look.jacket ?? look.shirt);
     this.legL.material = mat(look.pants);
     this.legR.material = mat(look.pants);
-    if (look.skin) this.head.material = mat(look.skin);
+    this.head.material = mat(look.skin ?? base.skin);
+    this.torso.scale.x = O && O.gender === 'p' ? 0.88 : 1;
     const capOn = !!look.cap && !look.helmet;
     this.top.geometry = capOn ? geo.cap : geo.hair;
     this.top.material = mat(capOn ? look.cap : look.hair ?? base.hair);
     this.top.position.set(0, 0.18, capOn ? 0.05 : 0);
     this.top.visible = !look.helmet;
-    if (!costume) return;
-    const add = (parent, g, m, x, y, z) => { const mesh = new THREE.Mesh(g, m); mesh.position.set(x, y, z); parent.add(mesh); this.costumeParts.push(mesh); return mesh; };
+    const add = (parent, g, m, x, y, z) => { const mesh = new THREE.Mesh(g, m); mesh.position.set(x, y, z); mesh.castShadow = true; parent.add(mesh); this.costumeParts.push(mesh); return mesh; };
+    // long hair for a woman (hidden under a helmet)
+    if (O && O.gender === 'p' && !look.helmet) {
+      const hm = mat(look.hair ?? base.hair);
+      add(this.head, ogeo.hairBack, hm, 0, -0.04, -0.17);
+      add(this.head, ogeo.hairSide, hm, -0.165, 0.0, -0.02);
+      add(this.head, ogeo.hairSide, hm, 0.165, 0.0, -0.02);
+    }
+    if (!costume) {
+      if (O) this.dressOutfit(O);
+      return;
+    }
     const L = costume.look;
     if (L.helmet) add(this.head, cgeo.helmet, mat(L.helmet), 0, 0.02, 0);
     if (L.visor) add(this.head, cgeo.visor, glow(L.visor), 0, 0.04, L.helmet ? 0.18 : 0.16);
@@ -185,6 +236,38 @@ export class Human {
       for (const arm of [this.armL, this.armR]) add(arm, cgeo.stripe, glow(L.glow), 0, -0.32, 0.095);
       for (const leg of [this.legL, this.legR]) add(leg, cgeo.stripe, glow(L.glow), 0, -0.5, 0.125);
       add(this.torso, new THREE.BoxGeometry(0.035, 0.55, 0.02), glow(L.glow), L.jacket ? 0.1 : 0, 0, L.jacket ? 0.19 : 0.16);
+    }
+  }
+
+  /** Base clothes from Pilih Karakter: hoodie / kaos / kemeja / tanktop, sleeve and pants length. */
+  dressOutfit(O) {
+    const add = (parent, g, m, x, y, z) => { const mesh = new THREE.Mesh(g, m); mesh.position.set(x, y, z); mesh.castShadow = true; parent.add(mesh); this.costumeParts.push(mesh); return mesh; };
+    const shirt = mat(O.shirt);
+    const skin = mat(O.skin);
+    const arms = [this.armL, this.armR];
+    const legs = [this.legL, this.legR];
+    // sleeves: long = whole arm in the top's colour; short = sleeve stub + bare forearm; tanktop = bare arms
+    for (const a of arms) a.material = O.sleeve === 'panjang' ? shirt : skin;
+    if (O.sleeve === 'pendek') for (const a of arms) add(a, ogeo.sleeve, shirt, 0, 0.01, 0);
+    // pants: long = whole leg; short = shorts + bare shin
+    for (const l of legs) l.material = O.pantsLen === 'panjang' ? mat(O.pants) : skin;
+    if (O.pantsLen === 'pendek') for (const l of legs) add(l, ogeo.shorts, mat(O.pants), 0, 0.01, 0);
+    for (const l of legs) add(l, ogeo.shoe, mat('#1c1c1c'), 0, -0.86, 0.03);
+    const dark = mat(shade(O.shirt, 0.78));
+    if (O.top === 'hoodie') {
+      add(this.torso, ogeo.hood, dark, 0, 0.36, -0.12);
+      add(this.torso, ogeo.pocket, dark, 0, -0.17, 0.16);
+      add(this.torso, ogeo.string, mat('#f2f2f2'), -0.06, 0.22, 0.16);
+      add(this.torso, ogeo.string, mat('#f2f2f2'), 0.06, 0.22, 0.16);
+    } else if (O.top === 'kemeja') {
+      add(this.torso, ogeo.collar, mat(shade(O.shirt, 1.25)), 0, 0.32, 0);
+      add(this.torso, ogeo.buttons, dark, 0, -0.02, 0.155);
+    } else if (O.top === 'tanktop') {
+      add(this.torso, ogeo.neckline, skin, 0, 0.27, 0.152);
+      add(this.torso, ogeo.strap, shirt, -0.17, 0.34, 0);
+      add(this.torso, ogeo.strap, shirt, 0.17, 0.34, 0);
+    } else if (O.top === 'kaos') {
+      add(this.torso, ogeo.collar, dark, 0, 0.31, 0).scale.set(0.8, 0.6, 1);
     }
   }
 

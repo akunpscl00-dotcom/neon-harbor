@@ -6,6 +6,7 @@ import { Human } from './human.js';
 import { VEHICLES } from './config.js';
 import { findTitle, findSkin, findMod } from './catalog.js';
 import { findCostume } from './costumes.js';
+import { decodeAppearance, saveLocalAppearance } from './appearance.js';
 
 const TOKEN_KEY = 'neon-harbor.online.token';
 const GUEST_KEY = 'neon-harbor.online.guest'; // old guest token kept so its progress can be linked once
@@ -112,6 +113,23 @@ export function drawTag(c, text, titleId, phase = 0) {
     x.shadowColor = '#000'; x.shadowBlur = 3;
     x.fillText(label, 128, top + 29);
     x.restore();
+  } else if (t && t.cogm) {
+    // Co-GM (moderator): teal plate, double edge and a small round badge. Static, plainer than GM.
+    x.font = 'bold 23px sans-serif';
+    const label = t.name.toUpperCase();
+    const tw = x.measureText(label).width + 44;
+    const left = 128 - tw / 2;
+    x.save();
+    x.fillStyle = 'rgba(4,28,30,0.85)';
+    x.beginPath(); x.roundRect ? x.roundRect(left, 10, tw, 32, 8) : x.rect(left, 10, tw, 32); x.fill();
+    x.lineWidth = 2; x.strokeStyle = t.color; x.stroke();
+    x.lineWidth = 1; x.strokeStyle = t.edge;
+    x.beginPath(); x.roundRect ? x.roundRect(left + 3, 13, tw - 6, 26, 6) : x.rect(left + 3, 13, tw - 6, 26); x.stroke();
+    x.fillStyle = t.color; x.beginPath(); x.arc(left + 17, 26, 8, 0, Math.PI * 2); x.fill();
+    x.fillStyle = '#04201f'; x.font = 'bold 11px sans-serif'; x.fillText('M', left + 17, 30);
+    x.font = 'bold 23px sans-serif'; x.fillStyle = '#e6fffd';
+    x.fillText(label, 128 + 10, 35);
+    x.restore();
   } else if (t && t.plain) {
     // NEWBIE: just grey text, no plate border, no glow, no icon (plainer than ELITE on purpose)
     x.font = 'bold 22px sans-serif';
@@ -213,6 +231,7 @@ class Remote {
     const shown = s.gt ? `[${s.gt}] ${s.n}` : s.n; // geng tag before the name
     if ((s.g || null) !== this.title || shown !== this.name) { this.title = s.g || null; this.name = shown; retitle(this.tag, this.name, this.title); }
     this.realName = s.n;
+    if ((s.ap || null) !== (this.ap || null)) { this.ap = s.ap || null; const a = decodeAppearance(this.ap); if (a) this.body.setAppearance(a); }
     if ((s.k || null) !== (this.costume || null)) { this.costume = s.k || null; this.body.setCostume(findCostume(this.costume)); }
     this.skin = s.sk ? findSkin(s.sk) : null;
     this.gangTag = s.gt || null;
@@ -416,9 +435,11 @@ export class Online {
   setProfile(p) {
     const wasGM = this.gm;
     const oldCostume = this.profile ? this.profile.costume : undefined;
+    const oldLook = this.profile ? JSON.stringify(this.profile.look || null) : '';
     const oldSkins = this.profile ? JSON.stringify(this.profile.skinOn || {}) : '';
     this.profile = p;
     const pl = this.game.player;
+    if (pl && p && p.look && JSON.stringify(p.look) !== oldLook) { pl.body.setAppearance(p.look); saveLocalAppearance(p.look); }
     if (pl && p && (p.costume || null) !== (oldCostume ?? null)) pl.body.setCostume(findCostume(p.costume));
     if (pl && p && JSON.stringify(p.skinOn || {}) !== oldSkins) { const w = pl.weapon; pl.body.setArmed(pl.body.armed, w, this.skinFor(w)); }
     // GM powers come only from the server's profile (gm:true), never from anything stored on the phone
@@ -553,6 +574,8 @@ export class Online {
       if (this.omState) this.loadOM().then(() => g.menu.refreshOpenPanels()).catch(() => {});
     } else if (m.t === 'gmres' && m.areasList) {
       this.gmAreas = m.areasList; g.menu.refreshOpenPanels();
+    } else if (m.t === 'gmres' && m.staffLog) {
+      this.staffLog = m.staffLog; g.menu.refreshOpenPanels();
     } else if (m.t === 'gmres' && m.reports) {
       this.modData = m; g.menu.refreshOpenPanels();
     } else if (m.t === 'gmres') {
@@ -562,6 +585,10 @@ export class Online {
 
   get title() { return this.profile ? this.profile.title || null : null; }
   get gm() { return !!(this.profile && this.profile.gm === true); }
+  /** Co-GM number (1..5) from the server's profile, 0 for everyone else. Moderation only. */
+  /** GM / Co-GM: the server doesn't charge them in the shop. */
+  get shopFree() { return this.gm || !!(this.profile && this.profile.shopFree); }
+  get coGm() { return this.profile && !this.profile.gm ? Number(this.profile.coGm) || 0 : 0; }
 
   /** Our own name tag + gelar, shown above our head while we're in an online room. */
   updateSelfTag(dt) {
@@ -595,6 +622,7 @@ export class Online {
   }
   async setMaintenance(on, minutes = 5, message = '') { const j = await this.request('POST', '/api/maintenance', { on, minutes, message, durationMin: 30 }); this.maintenance = j.maintenance; return j; }
   async buyCostume(id) { return this.request('POST', '/api/costume/buy', { id }); }
+  async saveAppearance(look) { return this.request('POST', '/api/appearance', { look }); }
   async wearCostume(id) { return this.request('POST', '/api/costume/wear', { id }); }
   async buySkin(id) { return this.request('POST', '/api/skin/buy', { id }); }
   async wearSkin(weapon, id) { return this.request('POST', '/api/skin/wear', { weapon, id }); }

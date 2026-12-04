@@ -48,7 +48,7 @@ export function filterChat(text) {
 
 const clean = (s, n) => String(s ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, n);
 
-export function createSocial({ db, persist, isGM, notifyPlayer, broadcast, publicProfile, clients, rooms, nowFn = Date.now, addCash, omAllowed = () => true }) {
+export function createSocial({ db, persist, isGM, isCoGM = () => 0, notifyPlayer, broadcast, publicProfile, clients, rooms, nowFn = Date.now, addCash, omAllowed = () => true }) {
   db.gangAreas = db.gangAreas || {};
   db.bans = db.bans || {};
   db.mutes = db.mutes || {};
@@ -97,7 +97,7 @@ export function createSocial({ db, persist, isGM, notifyPlayer, broadcast, publi
   /** Koin paid by the server (jobs, kills, rewards): never counts against the allowance. */
   function pay(p, n, why) {
     n = Math.floor(n);
-    if (n <= 0) return 0;
+    if (n <= 0 || isCoGM(p)) return 0; // Co-GM: shopping is free, so jobs / missions / heists / areas pay no Koin
     p.cash = (p.cash || 0) + n;
     stat(p, 'earn', n);
     return n;
@@ -133,7 +133,7 @@ export function createSocial({ db, persist, isGM, notifyPlayer, broadcast, publi
     return { ok: true, grant: { cash: got } };
   }
 
-  const ranked = (p) => !isGM(p) && !db.bans[p.id] && p.name;
+  const ranked = (p) => !isGM(p) && !isCoGM(p) && !db.bans[p.id] && p.name;
   function boardOf(id, wk) {
     const list = Object.values(db.players).filter(ranked).map((p) => {
       const w = p.week && p.week.key === wk ? p.week : { misi: 0, bos: 0 };
@@ -222,34 +222,52 @@ export function createSocial({ db, persist, isGM, notifyPlayer, broadcast, publi
     db.reports.push({ id: crypto.randomUUID().slice(0, 8), at: new Date(now).toISOString(), from: p.id, fromName: p.name, target: t.id, targetName: t.name, reason: clean(msg.reason, 30) || 'lainnya', note: clean(msg.note, 120), chat: tOn ? (tOn.c.recent || []).slice(-5) : [], status: 'baru' });
     if (db.reports.length > 300) db.reports.shift();
     persist();
-    for (const [ws, cc] of clients) if (isGM(cc.player) && ws.readyState === 1) ws.send(JSON.stringify({ t: 'sys', text: `Laporan baru: ${p.name} melaporkan ${t.name} (${clean(msg.reason, 30)})`, g: 'gm' }));
+    for (const [ws, cc] of clients) if ((isGM(cc.player) || isCoGM(cc.player)) && ws.readyState === 1) ws.send(JSON.stringify({ t: 'sys', text: `Laporan baru: ${p.name} melaporkan ${t.name} (${clean(msg.reason, 30)})`, g: 'gm' }));
     return { ok: true };
   }
   /** GM moderation ops (server-checked). */
+  // Co-GM (moderator) may only do these; never on the GM or another Co-GM
+  const CO_GM_OPS = new Set(['reports', 'resolve', 'mute', 'unmute', 'kick', 'ban', 'unban', 'announce']);
   function moderate(c, msg) {
     const gm = c.player;
-    if (!isGM(gm)) return { error: 'khusus GM' };
+    const co = isCoGM(gm);
+    if (!isGM(gm) && !co) return { error: 'khusus GM' };
+    if (co && !CO_GM_OPS.has(msg.op)) return { error: 'khusus GM (Co-GM cuma bisa moderasi)' };
     const t = msg.id ? P(String(msg.id)) : null;
-    const log = (op, extra = {}) => { db.gmLog = db.gmLog || []; db.gmLog.push({ at: new Date().toISOString(), gm: gm.id, op, target: t && t.id, ...extra }); if (db.gmLog.length > 500) db.gmLog.shift(); };
+    const staff = (x) => isGM(x) || (co && isCoGM(x)); // Co-GM can't touch GM or other Co-GMs; GM can act on Co-GMs
+    const who = co ? `Co-GM${co}` : 'GM';
+    const log = (op, extra = {}) => { db.gmLog = db.gmLog || []; db.gmLog.push({ at: new Date(nowFn()).toISOString(), gm: gm.id, by: gm.name, role: who, op, target: t && t.id, targetName: t && t.name, ...extra }); if (db.gmLog.length > 500) db.gmLog.shift(); };
+    if (msg.op === 'announce') {
+      if (!co) return null; // the GM's announce lives in events.js
+      const text = String(msg.text || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 160);
+      if (!text) return { error: 'pengumuman kosong' };
+      broadcast(c.room, { t: 'announce', from: `${gm.name} (${who})`, text });
+      log('announce', { text }); persist();
+      return { ok: true };
+    }
+    if (msg.op === 'staffLog') {
+      if (co) return { error: 'khusus GM' };
+      return { ok: true, staffLog: (db.gmLog || []).filter((x) => x.role && x.role !== 'GM').slice(-100).reverse() };
+    }
     switch (msg.op) {
       case 'reports': return { ok: true, reports: db.reports.slice(-50).reverse(), cheats: db.cheatLog.slice(-30).reverse(), bans: Object.entries(db.bans).map(([id, b]) => ({ id, name: P(id) ? P(id).name : id, ...b })), mutes: Object.entries(db.mutes).filter(([, u]) => u > nowFn()).map(([id, until]) => ({ id, name: P(id) ? P(id).name : id, until })) };
       case 'resolve': { const r = db.reports.find((x) => x.id === msg.report); if (!r) return { error: 'laporan tidak ada' }; r.status = 'selesai'; persist(); return { ok: true }; }
       case 'mute': {
-        if (!t || isGM(t)) return { error: 'pemain tidak valid' };
+        if (!t || staff(t)) return { error: t && staff(t) ? 'tidak bisa menindak GM / Co-GM' : 'pemain tidak valid' };
         const min = Math.max(1, Math.min(7 * 24 * 60, Math.floor(Number(msg.minutes) || 10)));
         db.mutes[t.id] = nowFn() + min * 60_000; log('mute', { min }); persist(true);
-        sendTo(t.id, { t: 'sys', text: `Kamu dibisukan GM selama ${min} menit.` });
+        sendTo(t.id, { t: 'sys', text: `Kamu dibisukan ${who} selama ${min} menit.` });
         return { ok: true };
       }
       case 'unmute': if (!t) return { error: 'pemain tidak valid' }; delete db.mutes[t.id]; log('unmute'); persist(true); return { ok: true };
       case 'kick': {
-        if (!t || isGM(t)) return { error: 'pemain tidak valid' };
+        if (!t || staff(t)) return { error: t && staff(t) ? 'tidak bisa menindak GM / Co-GM' : 'pemain tidak valid' };
         const o = online(t.id); if (!o) return { error: 'pemain tidak online' };
-        o.ws.send(JSON.stringify({ t: 'kicked', reason: clean(msg.reason, 80) || 'dikeluarkan GM' })); o.ws.close(4008, 'kick'); log('kick'); persist();
+        o.ws.send(JSON.stringify({ t: 'kicked', reason: clean(msg.reason, 80) || `dikeluarkan ${who}` })); o.ws.close(4008, 'kick'); log('kick'); persist();
         return { ok: true };
       }
       case 'ban': {
-        if (!t || isGM(t)) return { error: 'pemain tidak valid' };
+        if (!t || staff(t)) return { error: t && staff(t) ? 'tidak bisa menindak GM / Co-GM' : 'pemain tidak valid' };
         db.bans[t.id] = { at: new Date().toISOString(), by: gm.id, reason: clean(msg.reason, 80) || 'melanggar aturan' };
         for (const [ws, cc] of clients) if (cc.player.id === t.id) { ws.send(JSON.stringify({ t: 'kicked', ban: true, reason: db.bans[t.id].reason })); ws.close(4007, 'banned'); }
         log('ban'); persist(true);
@@ -299,6 +317,8 @@ export function createSocial({ db, persist, isGM, notifyPlayer, broadcast, publi
   function killReward(killer, victim, now = nowFn()) {
     if (isGM(killer)) return { cash: 0, why: 'GM tidak dapat hadiah' };
     if (isGM(victim)) return { cash: 0, why: 'GM tidak bisa dirampok' };
+    if (isCoGM(killer)) return { cash: 0, why: 'Co-GM tidak dapat hadiah' };
+    if (isCoGM(victim)) return { cash: 0, why: 'Co-GM tidak bisa dirampok' };
     if (friends(killer, victim)) return { cash: 0, why: 'teman sendiri' };
     if (sameGang(killer, victim)) return { cash: 0, why: 'anggota geng sendiri' };
     killer.pvpLast = killer.pvpLast || {};
