@@ -85,7 +85,7 @@ export function createSocial({ db, persist, isGM, isCoGM = () => 0, notifyPlayer
   }
   /** Apply a cash value reported by the phone. Returns the accepted value. */
   function reportCash(p, cash, now = nowFn()) {
-    if (isCoGM(p)) return p.cash; // Co-GM: the phone shows full Koin; the stored balance never moves from reports
+    if (isCoGM(p) || isGM(p)) return p.cash; // GM + Co-GM: the phone shows full Koin; the stored balance never moves from reports
     if (!Number.isFinite(cash) || cash < 0) return p.cash;
     cash = Math.floor(Math.min(cash, 100_000_000));
     if (isGM(p) || cash <= p.cash) { p.cash = cash; return p.cash; }
@@ -655,8 +655,8 @@ export function createSocial({ db, persist, isGM, isCoGM = () => 0, notifyPlayer
     if (!m) return { status: 404, error: 'modif tidak ada' };
     if (ownsMod(p, id)) return { status: 409, error: 'sudah punya' };
     if (m.needs && !ownsMod(p, m.needs)) return { status: 409, error: `butuh ${findMod(m.needs).name} dulu` };
-    if (isCoGM(p)) {
-      // Co-GM: garage mods are free for their own car (nothing deducted, nothing counted)
+    if (isCoGM(p) || isGM(p)) {
+      // GM / Co-GM: garage mods are free for their own car (nothing deducted, nothing counted)
     } else if (modCurrency(m) === 'berlian') {
       if (p.berlian < m.berlian) return { status: 402, error: 'Berlian kurang' };
       p.berlian -= m.berlian;

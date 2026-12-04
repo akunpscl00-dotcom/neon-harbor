@@ -12,6 +12,9 @@ export const BULLETIN = [
       'Kode bayar / halaman bayar berlaku sekitar 24 jam. Kalau lewat, pesanan batal sendiri dan tidak ada yang terpotong.',
       'Co-GM: Koin dan Berlian sekarang tampil penuh (\u221e) dan bisa dipakai belanja untuk diri sendiri, termasuk makanan, peluru, garasi dan bikin geng. Tetap tidak bisa diberikan ke pemain lain.',
       'Gelar Co-GM1 sampai Co-GM5 sekarang lebih keren dari MYTHIC: plat tosca bercahaya, kilau perak berjalan, perisai bintang dan kilauan kecil. GM tetap yang paling atas.',
+      'GM: Koin & Berlian tampil \u221e, belanja gratis.',
+      'Efek masuk kota untuk LEGEND, MYTHIC, Co-GM & GM: makin tinggi gelarnya makin keren efeknya. Pilih "Efek senjata: Rendah" di Pengaturan kalau HP berat.',
+      'Pilih Server + indikator ping: pilih sendiri Server 1-1 sampai 1-10 (maks 25 pemain per server) dengan bar keramaian (hijau sepi, kuning ramai, merah hampir penuh) dan ping dalam ms. Ada juga pilihan Otomatis.',
     ],
   },
   {

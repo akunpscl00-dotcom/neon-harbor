@@ -36,6 +36,30 @@ export async function testCoGM(ok, { call, waitUp, startServer, googleToken, CLI
     ok(!plain.j.profile.coGm && plain.j.profile.title !== 'cogm1', 'the address without +cogm1 is a normal player');
     ok(!fake.j.profile.coGm, 'unverified email never becomes Co-GM');
     ok(owner.j.profile.gm === true && owner.j.profile.title === 'gm' && !owner.j.profile.coGm, 'GM stays GM (never Co-GM)');
+    // Bos 01:17-01:18 WIB 5 Dec: GM wallet shows full like Co-GM; GM's main account is named NEWONE
+    {
+      const gp = owner.j.profile;
+      ok(gp.name === 'NEWONE', 'GM account display name forced to NEWONE (GM_NAME default)');
+      ok(gp.unlimited === true && gp.shopFree === true && gp.cash === 999999 && gp.berlian === 999999 && gp.spent === 0, 'GM: Koin + Berlian shown full (unlimited), free shopping');
+      let g = await call(base, 'POST', '/api/buy', { itemId: 'nasi_goreng', currency: 'koin', cash: 0 }, owner.j.token);
+      ok(g.status === 200 && g.j.price === 0 && g.j.profile.cash === 999999, 'GM buys food free, wallet stays full');
+      g = await call(base, 'POST', '/api/sync', { cash: 5 }, owner.j.token);
+      ok(g.status === 200 && g.j.profile.cash === 999999, 'GM sync: phone spending never lowers the shown wallet');
+      g = await call(base, 'POST', '/api/garage/buy', { id: 'engine_1', cash: 0 }, owner.j.token);
+      ok(g.status === 200 || g.status === 409, 'GM garage mod free (or already owned)');
+      g = await call(base, 'POST', '/api/name', { name: 'Bos Ganteng' }, owner.j.token);
+      ok(g.status === 200 && g.j.profile.name === 'NEWONE', 'GM rename attempt still shows NEWONE');
+      for (const bad of ['newone', 'N.E.W-ONE', 'GM', 'Co-GM 3', 'cogm1', 'Super Admin', 'moderator_x']) {
+        g = await call(base, 'POST', '/api/name', { name: bad }, andi.j.token);
+        ok(g.status === 400 && /khusus staf/.test(g.j.error || ''), `normal player can't take staff name "${bad}"`);
+      }
+      g = await call(base, 'POST', '/api/name', { name: 'Andi Jaya' }, andi.j.token);
+      ok(g.status === 200 && g.j.profile.name === 'Andi Jaya', 'normal name still allowed');
+      const newG = await login({ sub: 'p77', email: 'p77@example.com', given_name: 'Admin' });
+      ok(newG.j.profile.name !== 'Admin' && /^Pemain\d{4}$/.test(newG.j.profile.name), 'new Google account named Admin gets a Pemain#### name');
+      g = await call(base, 'POST', '/api/name', { name: 'CoGM1 Rudi' }, c1.j.token);
+      ok(g.status === 200 && g.j.profile.name === 'CoGM1 Rudi', 'Co-GM keeps/chooses own name');
+    }
     // normal player powers only: no free items, no GM ownership
     // 20:20 WIB change: Co-GM owns every weapon, skin and costume; shopping is free; nothing can be passed on
     const pr = c1.j.profile;

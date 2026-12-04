@@ -5,6 +5,8 @@ import * as THREE from 'three';
 import { Human } from './human.js';
 import { VEHICLES } from './config.js';
 import { findTitle, findSkin, findMod } from './catalog.js';
+import { showEntrance } from './entrance.js';
+import { tr } from './i18n.js';
 import { findCostume } from './costumes.js';
 import { decodeAppearance, saveLocalAppearance } from './appearance.js';
 
@@ -18,7 +20,7 @@ const DELAY_MS = 120; // remote players are drawn slightly in the past so motion
 function serverBase() {
   const q = new URLSearchParams(location.search).get('server');
   if (q) { try { localStorage.setItem(SERVER_KEY, q); } catch { /* */ } return q.replace(/\/$/, ''); }
-  try { const s = localStorage.getItem(SERVER_KEY); if (s) return s; } catch { /* */ }
+  try { const s = localStorage.getItem(SERVER_PICK_KEY); if (s) return s; } catch { /* */ }
   return location.origin;
 }
 
@@ -241,6 +243,13 @@ function retitle(tag, text, titleId) {
 const carGeo = new THREE.BoxGeometry(1, 1, 1);
 
 /** Another player in the room. */
+/** Pilih Server: the device's choice ('auto' or a channel id like '1-3'). */
+export const SERVER_PICK_KEY = 'nh-server';
+export function serverChoice() { try { return localStorage.getItem(SERVER_PICK_KEY) || 'auto'; } catch { return 'auto'; } }
+export function setServerChoice(id) { try { localStorage.setItem(SERVER_PICK_KEY, id); } catch { /* private mode */ } }
+/** Ping colour: hijau < 80 ms, kuning < 150 ms, merah otherwise. */
+export const pingClass = (ms) => (ms == null ? '' : ms < 80 ? 'ping-good' : ms < 150 ? 'ping-mid' : 'ping-bad');
+
 class Remote {
   constructor(scene, id, name, title) {
     this.scene = scene;
@@ -501,11 +510,14 @@ export class Online {
     const url = this.base.replace(/^http/, 'ws') + '/ws';
     const ws = new WebSocket(url);
     this.ws = ws;
-    ws.onopen = () => { ws.send(JSON.stringify({ t: 'hello', token: this.token, ...(this.joinFriend ? { join: this.joinFriend } : {}) })); this.joinFriend = null; };
+    ws.onopen = () => { ws.send(JSON.stringify({ t: 'hello', token: this.token, room: serverChoice(), ...(this.joinFriend ? { join: this.joinFriend } : {}) })); this.joinFriend = null; };
+    clearInterval(this.pingTimer);
+    this.pingTimer = setInterval(() => { if (this.ws === ws && ws.readyState === 1 && this.connected) ws.send(JSON.stringify({ t: 'ping', c: performance.now() })); }, 3000);
     ws.onmessage = (e) => this.onMessage(JSON.parse(e.data));
     ws.onclose = (ev) => {
       this.ws = null;
-      if ([4003, 4004, 4005, 4006, 4007, 4008].includes(ev.code)) this.wantOnline = false; // 4007 ban, 4008 kick: no auto reconnect
+      this.pingMs = null; clearInterval(this.pingTimer);
+      if ([4003, 4004, 4005, 4006, 4007, 4008, 4009].includes(ev.code)) this.wantOnline = false; // 4009: chosen server full // 4007 ban, 4008 kick: no auto reconnect
       if (ev.code === 4006) this.game.hud.big('SEDANG MAINTENANCE', 'Progresmu sudah disimpan. Main offline dulu ya, nanti online lagi.'); // not allowed: don't keep retrying
       const was = this.connected;
       this.connected = false;
@@ -530,7 +542,8 @@ export class Online {
       this.room = m.room;
       this.setProfile(m.profile);
       g.hud.online(this);
-      g.hud.feed(`Online di room ${m.room}`);
+      g.hud.feed(tr(`Online on Server ${m.room}`, `Online di Server ${m.room}`));
+      if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify({ t: 'ping', c: performance.now() }));
       this.areas = m.areas || [];
       this.loadOM().catch(() => {});
       if (m.near && g.mode === 'play') { g.placePlayer(m.near.x + 4, m.near.z + 4, 0); g.hud.feed('Kamu masuk ke room temanmu'); }
@@ -555,6 +568,11 @@ export class Online {
       else g.hud.chat(m.from, m.text, m.id === this.myId, m.g, !!m.gm);
     } else if (m.t === 'sys') {
       g.hud.chat('', m.text, false, m.g);
+      if (m.ent) showEntrance(g, this, m);
+    } else if (m.t === 'pong') {
+      if (Number.isFinite(m.c)) { this.pingMs = Math.max(1, Math.round(performance.now() - m.c)); g.hud.ping(this.pingMs); }
+    } else if (m.t === 'full') {
+      g.hud.big(tr('SERVER FULL', 'SERVER PENUH'), m.error || '');
     } else if (m.t === 'wallet') {
       this.setProfile(m.profile);
       const up = m.titleUp && findTitle(m.titleUp);

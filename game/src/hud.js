@@ -50,7 +50,19 @@ export class Hud {
     this.online(online);
   }
 
+  /** Small ping indicator in the HUD (v1.4.2). */
+  ping(ms) {
+    let el = document.getElementById('hud-ping');
+    if (!el) { el = document.createElement('div'); el.id = 'hud-ping'; document.body.appendChild(el); }
+    el.classList.toggle('hidden', ms == null);
+    if (ms == null) return;
+    el.className = ms < 80 ? 'ping-good' : ms < 150 ? 'ping-mid' : 'ping-bad';
+    el.textContent = `${this.pingRoom ? `Server ${this.pingRoom} · ` : ''}${ms} ms`;
+  }
+
   online(online) {
+    this.pingRoom = online.connected ? online.room : null;
+    if (!online.connected) this.ping(null);
     const el = $('ui-online');
     const n = online.remotes.size + 1;
     el.textContent = online.connected ? `Online · ${n} pemain` : online.available ? 'Server ada · belum online' : 'Offline (main sendiri)';

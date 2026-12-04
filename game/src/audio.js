@@ -266,3 +266,18 @@ function noiseBurstMusic(duration, freq, when, gainValue) {
   src.start(t);
   src.stop(t + duration + 0.05);
 }
+
+/** Entrance fanfares ("masuk kota"), synthesized with WebAudio only (no recorded sounds). */
+export function entranceSound(tier) {
+  if (!ctx) return;
+  const notes = (list, type, g, step) => list.forEach((f, i) => tone(f, step * 2.2, type, g, i * step));
+  if (tier === 'legend') notes([660, 880], 'sine', 0.08, 0.12);
+  else if (tier === 'mythic') { notes([523, 659, 784, 1046], 'triangle', 0.1, 0.1); tone(2093, 0.4, 'sine', 0.04, 0.42); }
+  else if (tier === 'cogm') { notes([784, 988, 1175, 1568], 'sine', 0.12, 0.11); tone(2349, 0.8, 'sine', 0.05, 0.45); tone(3136, 0.7, 'sine', 0.03, 0.55); }
+  else if (tier === 'gm') {
+    tone(65, 1.4, 'sawtooth', 0.22, 0, 55); noiseBurst(0.9, 300, 0.5, 0.25, 'lowpass');
+    [[196, 0], [262, 0.18], [330, 0.36], [392, 0.54]].forEach(([f, w]) => { tone(f, 0.5, 'sawtooth', 0.09, w); tone(f * 2, 0.5, 'triangle', 0.06, w); });
+    [262, 330, 392, 523].forEach((f) => tone(f, 1.6, 'triangle', 0.08, 0.78));
+    tone(1046, 1.2, 'sine', 0.05, 0.9);
+  }
+}

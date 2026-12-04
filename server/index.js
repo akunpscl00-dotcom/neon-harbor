@@ -29,6 +29,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { makeGoogleVerifier } from './google.js';
+import { entranceTier, entranceMessage } from './entrance.js';
 import { createEmailAuth, hashPassword, verifyPassword, normEmail, validEmail, passwordError } from './emailauth.js';
 import { HOUSES, PREMIUM_ITEMS, TOPUP_PACKAGES, TITLES, GM_TITLE, findHouse, findPremium, findPackage, titleFor, titleRank, PAYMENT_METHODS, findPaymentMethod, topupQuote } from '../game/src/catalog.js';
 import { OLD_ITEMS, itemCurrency, itemPrice, WEAPON_SKINS, findSkin } from '../game/src/catalog.js';
@@ -78,7 +79,7 @@ const GM_SUBS = new Set(envList(process.env.GM_SUBS));
 // so name+cogm1@gmail.com is its own account. Taking an email out of the env removes the title + powers.
 const CO_GM_EMAILS = envList(process.env.CO_GM_EMAILS).map((e) => e.toLowerCase()).slice(0, 5);
 const MAX_SESSIONS = 5;
-const ROOM_SIZE = 25;
+const ROOM_SIZE = Math.max(1, Number(process.env.ROOM_SIZE_TEST) || 25); // 25 per server (env only for tests)
 const TICK_MS = 100;
 
 // ---------------------------------------------------------------- storage
@@ -159,9 +160,21 @@ function findByEmail(email) {
   return list.find((x) => x.pwHash) || list.find((x) => x.googleSub) || list[0] || null;
 }
 
+/** GM's display name (Bos 01:18 WIB 5 Dec): forced on the GM account, reserved for everyone else. */
+const GM_NAME = String(process.env.GM_NAME || 'NEWONE').replace(/[^\p{L}\p{N} _.-]/gu, '').trim().slice(0, 16) || 'NEWONE';
+/** Staff-only names: GM name, "GM", Co-GM*, anything with admin/moderator (case-insensitive, ignoring spaces . _ -). */
+export function isReservedName(raw, gmName = GM_NAME) {
+  const k = String(raw ?? '').toLowerCase().replace(/[\s._-]/g, '');
+  if (!k) return false;
+  const gm = String(gmName).toLowerCase().replace(/[\s._-]/g, '');
+  return k === gm || k === 'gm' || k.startsWith('cogm') || k.includes('admin') || k.includes('moderator');
+}
+const RESERVED_MSG = 'Nama itu khusus staf';
+function rawName(raw) { return String(raw ?? '').replace(/[^\p{L}\p{N} _.-]/gu, '').trim().slice(0, 16); }
+/** Name for a new/renamed player; a reserved (staff) name falls back to a random Pemain#### name. */
 function cleanName(raw) {
-  const s = String(raw ?? '').replace(/[^\p{L}\p{N} _.-]/gu, '').trim().slice(0, 16);
-  return s || `Pemain${Math.floor(1000 + Math.random() * 9000)}`;
+  const s = rawName(raw);
+  return s && !isReservedName(s) ? s : `Pemain${Math.floor(1000 + Math.random() * 9000)}`;
 }
 
 /**
@@ -210,8 +223,10 @@ setInterval(maintTick, 1000).unref();
 
 function publicProfile(p) {
   if (isGM(p)) {
+    if (p.name !== GM_NAME) { p.name = GM_NAME; persist(); } // GM's main account is always shown as GM_NAME (default NEWONE)
     // the owner's account: every house and every permanent item, no spend counted
-    return { id: p.id, name: p.name, cash: p.cash, berlian: p.berlian, houses: HOUSES.map((h) => h.id), permanent: PREMIUM_ITEMS.map((i) => i.id), google: !!p.googleSub, account: true, via: p.googleSub ? 'google' : 'email', spent: 0, title: GM_TITLE.id, gm: true, ...extraProfile(p, true), owns: gmOwns() };
+    // Bos 01:17 WIB 5 Dec: GM wallet shows full (\u221e) like Co-GM; stored balance untouched, spending is free and never counted
+    return { id: p.id, name: p.name, cash: CO_GM_FUNDS, berlian: CO_GM_FUNDS, unlimited: true, shopFree: true, houses: HOUSES.map((h) => h.id), permanent: PREMIUM_ITEMS.map((i) => i.id), google: !!p.googleSub, account: true, via: p.googleSub ? 'google' : 'email', spent: 0, title: GM_TITLE.id, gm: true, ...extraProfile(p, true), owns: gmOwns() };
   }
   const co = coGmNo(p);
   const prof = { id: p.id, name: p.name, cash: p.cash, berlian: p.berlian, houses: p.houses, permanent: p.permanent, google: !!p.googleSub, account: hasAccount(p), via: p.googleSub ? 'google' : p.emailAccount ? 'email' : 'tamu', spent: p.spent || 0, title: titleId(p), gm: false, coGm: co, ...extraProfile(p, false) };
@@ -551,8 +566,10 @@ async function emailRoute(req, res, route, body) {
     if (perr) { send(res, 400, { error: perr }); return; }
     const owner = findByEmail(email);
     if (owner && owner.pwHash) { send(res, 409, { error: 'Email ini sudah terdaftar. Pilih Masuk.', exists: true }); return; }
+    const staffMail = GM_EMAILS.has(email) || CO_GM_EMAILS.includes(email);
+    if (isReservedName(rawName(body.name)) && !staffMail) { send(res, 400, { error: RESERVED_MSG, reserved: true }); return; }
     const pwHash = await hashPassword(body.password);
-    reply(await EMAIL.issue(email, 'register', { name: cleanName(body.name), pwHash }, ip));
+    reply(await EMAIL.issue(email, 'register', { name: staffMail ? (rawName(body.name) || cleanName('')) : cleanName(body.name), pwHash }, ip));
     return;
   }
   if (route === 'POST /api/email/reset') {
@@ -615,6 +632,7 @@ async function emailRoute(req, res, route, body) {
 async function api(req, res, url) {
   const route = `${req.method} ${url.pathname}`;
   if (req.method === 'OPTIONS') { send(res, 204, ''); return; }
+  if (route === 'GET /api/rooms') { send(res, 200, roomsPublic()); return; }
   if (route === 'GET /api/health' || route === 'GET /healthz') {
     send(res, 200, { ok: true, maintenance: maintenance(), online: LOGIN_MODE !== 'off', login: LOGIN_MODE, email: EMAIL.mode !== 'off' && LOGIN_MODE !== 'off' ? 'on' : 'off', googleClientId: GOOGLE_CLIENT_ID || null, topup: SERVER_KEY ? (IS_PRODUCTION ? 'midtrans' : 'midtrans-sandbox') : DEMO_ALLOWED ? 'demo' : 'off', payments: ENABLED_PAYMENTS, methods: activeMethods().map((m) => ({ id: m.id, name: m.name })), players: clients.size });
     return;
@@ -694,7 +712,11 @@ async function api(req, res, url) {
     send(res, 200, { guide: publicProfile(p).guide });
     return;
   }
-  if (route === 'POST /api/name') { p.name = cleanName(body.name); persist(); send(res, 200, { profile: publicProfile(p) }); return; }
+  if (route === 'POST /api/name') {
+    const staff = isGM(p) || coGmNo(p) > 0; // Co-GMs keep (and may pick) their own names; GM is forced to GM_NAME anyway
+    if (!staff && isReservedName(rawName(body.name))) { send(res, 400, { error: RESERVED_MSG, reserved: true }); return; }
+    p.name = staff ? (rawName(body.name) || p.name) : cleanName(body.name); persist(); send(res, 200, { profile: publicProfile(p) }); return;
+  }
   if (route === 'POST /api/sync') {
     // in-game cash is earned by the game running on the phone, so it is reported by the client
     // anti-cheat: the phone may only raise its Koin by what it could have earned (server/social.js)
@@ -722,7 +744,6 @@ async function api(req, res, url) {
     if (isGM(p)) {
       // GM already owns every house and permanent item; one-off items (food, ammo, rockets, Koper) are free
       if (permanent) { send(res, 409, { error: 'GM sudah punya semuanya' }); return; }
-      if (item.cash) p.cash += item.cash;
       persist(true);
       send(res, 200, { profile: publicProfile(p), grant: { item: item.id }, currency, price: 0 });
       return;
@@ -942,16 +963,26 @@ setInterval(() => social.tick(), 5000).unref();
 function posOfPlayer(p) { for (const [, c] of clients) if (c.player.id === p.id && c.state) return { x: c.state.x, z: c.state.z }; return null; }
 setInterval(() => events.tick([...rooms.keys()]), 5000).unref();
 const roomTick = (room) => events.tick([room]);
-let roomSeq = 0;
 
-function pickRoom() {
-  for (const [id, set] of rooms) if (set.size < ROOM_SIZE) return id;
-  roomSeq += 1;
-  const id = `pelabuhan-${roomSeq}`;
-  rooms.set(id, new Set());
+// Pilih Server (Bos 01:23 WIB 5 Dec): 10 fixed channels "Server 1-1" .. "Server 1-10" on this one backend
+// (separate backends would split accounts/Berlian). 25 players each; auto = first non-full in order.
+export const CHANNELS = Array.from({ length: 10 }, (_, i) => `1-${i + 1}`);
+const SERVER_REGION_LABEL = String(process.env.SERVER_REGION_LABEL || 'Asia (Singapura)').slice(0, 40);
+const roomCount = (id) => (rooms.get(id) ? rooms.get(id).size : 0);
+const channelStatus = (n) => (n >= ROOM_SIZE ? 'penuh' : n >= 11 ? 'ramai' : 'sepi'); // bar: 0-10 hijau, 11-19 kuning, 20-25 merah
+function roomsPublic() {
+  return { region: SERVER_REGION_LABEL, max: ROOM_SIZE, channels: CHANNELS.map((id) => { const n = roomCount(id); return { id, name: `Server ${id}`, players: n, status: channelStatus(n) }; }) };
+}
+/** Room to join: the chosen channel (if not full, or staff), else auto. Returns null when nothing fits. */
+function pickRoom(want = null, staff = false) {
+  let id = null;
+  if (want && CHANNELS.includes(want)) id = roomCount(want) < ROOM_SIZE || staff ? want : null;
+  else id = CHANNELS.find((c) => roomCount(c) < ROOM_SIZE) || (staff ? CHANNELS[0] : null);
+  if (id && !rooms.has(id)) rooms.set(id, new Set());
   return id;
 }
 
+const lastEntrance = new Map(); // playerId -> last fancy entrance time
 function broadcast(roomId, msg, except = null) {
   const data = JSON.stringify(msg);
   for (const ws of rooms.get(roomId) || []) if (ws !== except && ws.readyState === 1) ws.send(data);
@@ -981,16 +1012,24 @@ wss.on('connection', (ws) => {
       if (db.bans[player.id]) { ws.send(JSON.stringify({ t: 'kicked', ban: true, reason: db.bans[player.id].reason })); ws.close(4007, 'banned'); return; }
       clearTimeout(hello);
       const fr = msg.join ? social.roomOfFriend(player, String(msg.join), ROOM_SIZE) : null;
-      const room = fr ? fr.room : pickRoom();
+      const want = msg.room != null ? String(msg.room).slice(0, 8) : null;
+      const room = fr ? fr.room : pickRoom(want && want !== 'auto' ? want : null, isGM(player) || coGmNo(player) > 0);
+      if (!room) { ws.send(JSON.stringify({ t: 'full', error: want && want !== 'auto' ? `Server ${want} penuh. Pilih server lain atau Otomatis.` : 'Semua server penuh, coba lagi sebentar lagi.', rooms: roomsPublic() })); ws.close(4009, 'full'); return; }
       rooms.get(room).add(ws);
       clients.set(ws, { player, room, tokenHash, state: null, lastChat: 0, chatCount: 0, hp: 100, allowJumpUntil: Date.now() + 5000 });
       ws.send(JSON.stringify({ t: 'welcome', id: player.id, room, max: ROOM_SIZE, profile: publicProfile(player), near: fr ? fr.at : null, areas: social.areasPublic() }));
       roomTick(room);
       const hunt = events.huntOf(room);
       if (hunt) ws.send(JSON.stringify({ t: 'hunt', hunt }));
-      broadcast(room, isGM(player) ? { t: 'sys', text: `GM ${player.name} (pembuat game) masuk kota`, g: GM_TITLE.id } : { t: 'sys', text: `${player.name} masuk kota` }, ws);
+      {
+        // entrance announcement (Bos 01:21 WIB 5 Dec): GM > Co-GM > MYTHIC > LEGEND get effects, max 1 per player per 10 min
+        const tier = entranceTier({ gm: isGM(player), coGm: coGmNo(player), title: titleId(player) });
+        const { msg: ent, fancy } = entranceMessage({ id: player.id, name: player.name, tier, title: tier ? titleId(player) : null, coGm: coGmNo(player) }, lastEntrance);
+        broadcast(room, ent, fancy ? null : ws); // a fancy entrance is shown to the newcomer too
+      }
       return;
     }
+    if (msg.t === 'ping') { if (ws.readyState === 1 && Number.isFinite(Number(msg.c))) ws.send(JSON.stringify({ t: 'pong', c: Number(msg.c) })); return; }
     if (msg.t === 's') {
       const x = num(msg.x, 2000); const z = num(msg.z, 2000);
       if (x === null || z === null) return;

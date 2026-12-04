@@ -14,6 +14,7 @@ import { testOM } from './test-om.js';
 import { testEmail } from './test-email.js';
 import { testAppearance } from './test-appearance.js';
 import { testCoGM } from './test-cogm.js';
+import { testRoomsAndEntrance } from './test-rooms.js';
 import { TOPUP_PACKAGES, PAYMENT_METHODS, PAYMENT_VAT_PCT, topupQuote } from '../game/src/catalog.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -524,13 +525,13 @@ async function testGM() {
     ok(fake.j.profile.gm === false && fake.j.profile.title === null, 'client cannot claim GM through /api/sync');
     // GM spend doesn't count; GM outranks Mythic
     const bosTop = await demoTopups(base, bos.j.token, 10);
-    ok(bosTop.j.profile.spent === 0 && bosTop.j.profile.title === 'gm' && bosTop.j.profile.berlian === 12000, 'GM top ups: Berlian credited, Rp0 counted for titles, title stays GM');
+    ok(bosTop.j.profile.spent === 0 && bosTop.j.profile.title === 'gm' && bosTop.j.profile.berlian === 999999 && bosTop.j.profile.unlimited === true, 'GM top ups: wallet shown full, Rp0 counted for titles, title stays GM');
     const andiTop = await demoTopups(base, andi.j.token, 10);
     ok(andiTop.j.profile.title === 'mythic', 'a normal player with the same Rp1.000.000 gets Mythic (GM stays above)');
     // GM shop: houses/permanent already owned, one-off items free
     ok((await call(base, 'POST', '/api/buy', { itemId: 'villa', currency: 'koin' }, bos.j.token)).status === 409, 'GM already owns every house');
     const vest = await call(base, 'POST', '/api/buy', { itemId: 'armor' }, bos.j.token);
-    ok(vest.status === 200 && vest.j.profile.berlian === 12000, 'GM gets one-off items without spending Berlian');
+    ok(vest.status === 200 && vest.j.price === 0 && vest.j.profile.berlian === 999999, 'GM gets one-off items without spending Berlian');
     // rooms: others see the GM flag; a player can't send gm in their state
     const wa = await open(base, andi.j.token);
     await sleep(200);
@@ -543,12 +544,12 @@ async function testGM() {
     await sleep(400);
     const snap = [...wa.msgs].reverse().find((m) => m.t === 'snap' && m.p.length === 2);
     const meA = snap && snap.p.find((x) => x.n === 'Andi');
-    const meB = snap && snap.p.find((x) => x.n === 'Bos');
+    const meB = snap && snap.p.find((x) => x.n === 'NEWONE');
     ok(meB && meB.gm === true && meB.g === 'gm', 'room snapshot: GM shows gm:true, title gm');
     ok(meA && meA.gm === false && meA.g === 'mythic' && meA.id === andi.j.profile.id, 'a player sending gm/g/id in their state cannot fake GM or impersonate');
     const chat = wa.msgs.find((m) => m.t === 'chat' && m.text === 'halo semua');
     ok(chat && chat.gm === true && chat.g === 'gm', 'GM chat line carries gm:true + GM badge');
-    ok(wa.msgs.some((m) => m.t === 'sys' && m.g === 'gm' && /GM Bos/.test(m.text)), 'GM joining is announced to the room with the GM badge');
+    ok(wa.msgs.some((m) => m.t === 'sys' && m.g === 'gm' && /GM NEWONE/.test(m.text)), 'GM joining is announced to the room with the GM badge');
     wa.close(); wb.close();
     // GM owns EVERY catalog item (computed from the catalogue, so new items are included automatically)
     const cat = await import('../game/src/catalog.js');
@@ -821,6 +822,7 @@ try {
   await testEmail(ok, { call, waitUp, googleToken, CLIENT_ID });
   await testAppearance(ok, { call, waitUp, startServer });
   await testCoGM(ok, { call, waitUp, startServer, googleToken, CLIENT_ID });
+  await testRoomsAndEntrance(ok, { call, waitUp, startServer, googleToken, CLIENT_ID });
   await testSocial(ok);
   await testOM(ok);
   await testEvents();

@@ -14,6 +14,7 @@ import { menuPhase2, PHASE2_TABS, PHASE2_TITLES } from './menu2.js';
 import { SkinPreview } from './skinpreview.js';
 import { weaponFx } from './weaponmodels.js';
 import { showAccount } from './account.js';
+import { serverChoice, setServerChoice, pingClass } from './net.js';
 
 const $ = (id) => document.getElementById(id);
 /** "500 Koin + 5 Berlian" for an event reward. */
@@ -67,6 +68,7 @@ export class Menu {
       [t('Continue'), () => this.game.continueGame(), !hasSave()],
       [t('New Game'), () => this.game.newGame(), false],
       [this.onlineLabel(), () => this.goOnline(), false],
+      ...(on && on.available ? [[tr(`Choose Server (${serverChoice() === 'auto' ? 'Auto' : `Server ${serverChoice()}`})`, `Pilih Server (${serverChoice() === 'auto' ? 'Otomatis' : `Server ${serverChoice()}`})`), () => this.showServerPicker(), false]] : []),
       ...(needAccount ? [
         [tr('Sign Up (new player)', 'Daftar Baru (pemain baru)'), () => this.showLogin(null, 'register'), false],
         [tr('Log In', 'Masuk'), () => this.showLogin(null, 'login'), false],
@@ -129,6 +131,67 @@ export class Menu {
   }
 
   /** Full "Sedang Maintenance" screen: message, estimated finish, and a way back to offline play. */
+  /**
+   * Pilih Server (v1.4.2): 10 fixed channels "Server 1-1".."1-10" on the one backend, 25 players each.
+   * Load bar by player count (0-10 hijau, 11-19 kuning, 20-25 merah), status, ping (ms) from this phone.
+   * `fake` = { rooms, ping } only for the headless screenshot tool.
+   */
+  async showServerPicker(fake = null) {
+    const on = this.game.online;
+    let box = $('server-picker');
+    if (box) box.remove();
+    box = document.createElement('div');
+    box.id = 'server-picker';
+    box.className = 'overlay server-picker';
+    box.innerHTML = `<div class="panel"><div class="panel-head">${tr('Choose Server', 'Pilih Server')}</div><p class="server-region"></p><div class="server-list"><p class="note">${tr('Loading…', 'Memuat…')}</p></div><p class="note small">${tr('Tap a server to choose it. Your choice is saved on this device. Full servers (25/25) can\'t be joined.', 'Ketuk server untuk memilih. Pilihanmu disimpan di HP ini. Server penuh (25/25) tidak bisa dimasuki.')}</p><button id="server-close">${tr('Back', 'Kembali')}</button></div>`;
+    document.body.appendChild(box);
+    box.querySelector('#server-close').onclick = () => { box.remove(); if (this.game.mode === 'title') this.showTitle(); };
+    let data = fake && fake.rooms;
+    let ping = fake ? fake.ping : null;
+    try {
+      if (!data) {
+        const t0 = performance.now();
+        const r = await fetch(`${on.base}/api/rooms`, { cache: 'no-store' });
+        ping = Math.round(performance.now() - t0);
+        data = await r.json();
+        // two more quick samples, keep the best (first request includes connection setup)
+        for (let i = 0; i < 2; i += 1) { const t1 = performance.now(); await fetch(`${on.base}/healthz`, { cache: 'no-store' }); ping = Math.min(ping, Math.round(performance.now() - t1)); }
+      }
+    } catch { data = null; }
+    const list = box.querySelector('.server-list');
+    if (!data) { list.innerHTML = `<p class="note">${tr('Server list not available. Try again later.', 'Daftar server belum bisa dimuat. Coba lagi nanti.')}</p>`; return; }
+    box.querySelector('.server-region').textContent = data.region || 'Asia (Singapura)';
+    list.innerHTML = '';
+    const max = data.max || 25;
+    const staff = !!(on.gm || on.coGm);
+    const pick = serverChoice();
+    const choose = (id) => {
+      setServerChoice(id);
+      play('click');
+      box.remove();
+      if (on.connected && on.room !== id && id !== 'auto') { on.wantOnline = true; on.ws && on.ws.close(); }
+      if (this.game.mode === 'title') this.showTitle();
+    };
+    const pingHtml = ping != null ? `<span class="sv-ping ${pingClass(ping)}">${ping} ms</span>` : '<span class="sv-ping">– ms</span>';
+    const auto = document.createElement('button');
+    auto.className = `server-row${pick === 'auto' ? ' picked' : ''}`;
+    auto.innerHTML = `<span class="sv-name">${tr('Auto (best)', 'Otomatis (terbaik)')}</span><span class="sv-status">${tr('least full', 'paling longgar')}</span>${pingHtml}`;
+    auto.onclick = () => choose('auto');
+    list.appendChild(auto);
+    for (const c of data.channels || []) {
+      const n = c.players || 0;
+      const full = n >= max;
+      const col = n <= 10 ? 'bar-green' : n <= 19 ? 'bar-yellow' : 'bar-red';
+      const st = full ? tr('Full', 'Penuh') : n >= 11 ? tr('Busy', 'Ramai') : tr('Quiet', 'Sepi');
+      const b = document.createElement('button');
+      b.className = `server-row${pick === c.id ? ' picked' : ''}${on.connected && on.room === c.id ? ' here' : ''}`;
+      b.disabled = full && !staff;
+      b.innerHTML = `<span class="sv-name">${c.name || `Server ${c.id}`}</span><span class="sv-bar"><i class="${col}" style="width:${Math.min(100, Math.round((n / max) * 100))}%"></i></span><span class="sv-count">${n}/${max}</span><span class="sv-status ${full ? 'penuh' : n >= 11 ? 'ramai' : 'sepi'}">${st}</span>${pingHtml}`;
+      b.onclick = () => choose(c.id);
+      list.appendChild(b);
+    }
+  }
+
   showMaintenance() {
     const m = (this.game.online && this.game.online.maintenance) || {};
     let box = $('maint-screen');
@@ -443,7 +506,7 @@ export class Menu {
     const wallet = document.createElement('p');
     wallet.className = 'wallet';
     wallet.innerHTML = on.unlimited
-      ? '<span class="koin">&#9679; &#8734; Koin</span> &nbsp; <span class="gem">&#9670; &#8734; Berlian</span> &nbsp; <small>Co-GM: belanja gratis untuk diri sendiri</small>'
+      ? '<span class="koin">&#9679; &#8734; Koin</span> &nbsp; <span class="gem">&#9670; &#8734; Berlian</span> &nbsp; <small>' + (on.gm ? 'GM: belanja gratis' : 'Co-GM: belanja gratis untuk diri sendiri') + '</small>'
       : `<span class="koin">&#9679; ${Math.floor(g.money).toLocaleString('id-ID')} Koin</span> &nbsp; <span class="gem">&#9670; ${on.berlian.toLocaleString('id-ID')} Berlian</span>`;
     body.appendChild(wallet);
     if (this.shopMsg) {
