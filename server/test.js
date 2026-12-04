@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
+import { testSocial } from './test-social.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FAKE_KEY = 'SB-Mid-server-TESTKEY-not-real';
@@ -697,6 +698,7 @@ async function testEvents() {
 }
 
 try {
+  await testSocial(ok);
   await testEvents();
   await testGM();
   await testTitles();
