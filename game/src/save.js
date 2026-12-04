@@ -21,6 +21,7 @@ export function snapshot(game) {
     weapon: p.weapon,
     tokens: game.places.takenTokens(),
     houses: [...game.houses],
+    cars: [...(game.cars || [])],
     stats: game.stats,
   };
 }

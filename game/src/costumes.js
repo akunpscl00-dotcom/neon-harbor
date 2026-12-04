@@ -30,6 +30,8 @@ export const COSTUMES = [
   { id: 'starter_elite', name: 'Starter Neon Elite', desc: 'Hadiah top up pertama Rp100.000', berlian: null, from: 'Promo top up pertama Rp100.000',
     look: { shirt: '#18142e', pants: '#100c20', hair: '#141414', jacket: '#2b2250', glow: '#ffd23f', belt: '#ffd23f', visor: '#3fe0d0', scarf: '#ffd23f' } },
   // ---- event
+  { id: 'juara_mingguan', name: 'Juara Mingguan', desc: 'Juara 1 peringkat mingguan', berlian: null, from: 'Juara 1 Peringkat Mingguan',
+    look: { shirt: '#f7f3e3', pants: '#1a1a2e', hair: '#111111', jacket: '#c9a227', cape: '#1d3fa8', crown: '#ffe066', glow: '#ffe066', belt: '#ffe066' } },
   { id: 'login_setia', name: 'Login Setia', desc: 'Hadiah Kumpul Login hari ke-7', berlian: null, from: 'Event Kumpul Login hari ke-7',
     look: { shirt: '#0f3b2e', pants: '#0a2018', hair: '#101010', jacket: '#145c45', glow: '#5dffb0', halo: '#5dffb0' } },
   { id: 'pemburu_harta', name: 'Pemburu Harta', desc: 'Hadiah pemenang Event Berburu', berlian: null, from: 'Kalahkan Bos Pelabuhan di Event Berburu',

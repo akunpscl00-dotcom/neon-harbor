@@ -53,7 +53,8 @@ export class CameraRig {
       dist = aiming ? 3.4 : 4.8;
       height = aiming ? 0.35 : 0.45;
       side = aiming ? 1.05 : 0.4;
-      fov = aiming ? 52 : 62;
+      // Sniper: aiming looks through the scope
+      fov = aiming ? (b.scope ? 18 : 52) : 62;
     }
     const fx = Math.sin(this.yaw);
     const fz = Math.cos(this.yaw);

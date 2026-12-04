@@ -45,7 +45,7 @@ export class Player {
     this.weapon = id;
     const w = WEAPONS[id];
     this.mag = w.mag ? Math.min(w.mag, this.ammo[id]) : 0;
-    this.body.setArmed(!w.melee, id);
+    this.body.setArmed(!w.melee, id, this.game.online ? this.game.online.skinFor(id) : null);
     play('click');
   }
 
@@ -148,7 +148,7 @@ export class Player {
     this.cooldown -= dt;
     if (!this.body.alive) { this.body.animate(dt); this.body.sync(); return; }
     if (mouse.wheel) this.cycleWeapon(mouse.wheel);
-    ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6'].forEach((code, i) => { if (wasPressed(code)) this.selectWeapon(WEAPON_ORDER[i]); });
+    ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9'].forEach((code, i) => { if (wasPressed(code)) this.selectWeapon(WEAPON_ORDER[i]); });
     if (wasPressed('KeyF')) {
       if (this.vehicle) this.exitVehicle();
       else {
@@ -199,12 +199,14 @@ export class Player {
     const speed = len > 0 ? (run && !aiming ? PLAYER.run : PLAYER.walk) : 0;
     if (len > 0) { mx /= len; mz /= len; }
     b.speed += (speed - b.speed) * Math.min(1, dt * 10);
-    if (aiming && this.weapon !== 'fists') b.heading = yaw;
+    const melee = !!WEAPONS[this.weapon].melee;
+    if (aiming && !melee) b.heading = yaw;
     else if (len > 0) {
       const want = Math.atan2(mx, mz);
       b.heading += Math.atan2(Math.sin(want - b.heading), Math.cos(want - b.heading)) * Math.min(1, dt * 12);
     }
-    b.aiming = aiming && this.weapon !== 'fists';
+    b.aiming = aiming && !melee;
+    b.scope = b.aiming && !!WEAPONS[this.weapon].scope && getMouse().right;
     // gravity and jumping
     if (wasPressed('Space') && b.y <= 0.001) b.vy = 5.2;
     b.vy -= 14 * dt;
@@ -226,11 +228,11 @@ export class Player {
     if (!this.vehicle && wasPressed('KeyR') && w.mag && this.mag < w.mag && this.ammo[this.weapon] > this.mag) { this.reload = 1.2; play('click'); return; }
     const wants = w.rate < 0.2 ? mouse.left : mouse.clicked || mouse.left;
     if (!wants || this.cooldown > 0) return;
-    if (this.vehicle && (w.melee || this.weapon === 'shotgun')) return;
+    if (this.vehicle && (w.melee || w.blast || w.scope || this.weapon === 'shotgun')) return;
     this.cooldown = w.rate;
     if (w.melee) {
       b.armR.rotation.x = -Math.PI / 2;
-      this.game.combat.melee(b, true);
+      this.game.combat.melee(b, true, this.weapon);
       return;
     }
     if (this.mag <= 0) {
@@ -246,6 +248,13 @@ export class Player {
     const hx = this.vehicle ? this.vehicle.x : b.x;
     const hz = this.vehicle ? this.vehicle.z : b.z;
     muzzle.set(hx + Math.sin(b.heading) * 0.7 + Math.cos(b.heading) * -0.37, this.vehicle ? 1.6 : 1.5, hz + Math.cos(b.heading) * 0.7 - Math.sin(b.heading) * -0.37);
+    if (w.blast) {
+      // Granat is thrown and goes off where it lands, the Basoka rocket where it hits
+      this.game.combat.launch(b, this.weapon, eye, dir, muzzle);
+      if (this.ammo[this.weapon] <= 0 && !this.gm) { this.owned.delete('grenade'); if (this.weapon === 'grenade') this.selectWeapon('fists'); }
+      cam.kick += 0.08;
+      return;
+    }
     const hit = this.game.combat.shoot(b, this.weapon, eye, dir, muzzle, true);
     if (hit) this.game.hud.hitMarker();
     cam.kick += w.pellets ? 0.05 : 0.015;

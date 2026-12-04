@@ -28,6 +28,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { makeGoogleVerifier } from './google.js';
 import { HOUSES, PREMIUM_ITEMS, TOPUP_PACKAGES, TITLES, GM_TITLE, findHouse, findPremium, findPackage, titleFor, titleRank } from '../game/src/catalog.js';
+import { OLD_ITEMS, itemCurrency, itemPrice, WEAPON_SKINS, findSkin } from '../game/src/catalog.js';
 import { NEWBIE_TITLE, FIRST_TOPUP_PROMO, REGULAR_TOPUP_BONUS, promoTierFor, promoBonus, regularBonus } from '../game/src/catalog.js';
 import { COSTUMES, findCostume } from '../game/src/costumes.js';
 import { createEvents } from './events.js';
@@ -80,6 +81,8 @@ for (const p of Object.values(db.players)) {
   delete p.tokenHash;
   for (const h of p.sessions) byTokenHash.set(h, p.id);
   if (p.googleSub) byGoogleSub.set(p.googleSub, p.id);
+  // 4 Des 2026 shop: old item ids -> new ones (e.g. Paket Senjata Lengkap -> Pistol + Uzi + Shotgun)
+  if (Array.isArray(p.permanent)) p.permanent = [...new Set(p.permanent.flatMap((id) => OLD_ITEMS[id] || [id]))];
 }
 // Gelar: lifetime Rupiah of credited top ups. Rebuilt from the order book on every start, so old
 // accounts get their title (migration) and a hand-edited `spent` can't stick. Demo orders only count
@@ -117,18 +120,69 @@ function cleanName(raw) {
   return s || `Pemain${Math.floor(1000 + Math.random() * 9000)}`;
 }
 
+/**
+ * GM owns EVERY catalog item, computed from the catalogue each time (so items added later are owned too):
+ * all houses, shop items (weapons, ammo, food, cars, gifts), costumes (also event-only) and weapon skins.
+ */
+function gmOwns() {
+  return [...HOUSES.map((h) => h.id), ...PREMIUM_ITEMS.map((i) => i.id), ...COSTUMES.map((c) => c.id), ...WEAPON_SKINS.map((x) => x.id)];
+}
+/** Every id in the catalogue (tests check the GM owns all of them). */
+export const allCatalogIds = () => gmOwns();
+
+// ---------------------------------------------------------------- maintenance
+// MAINTENANCE=1 (env) forces it on (MAINTENANCE_MSG, MAINTENANCE_END = "2026-12-05T10:00" WIB or ISO).
+// The GM can also start it from the game with a warning countdown (POST /api/maintenance). While it is on
+// only the GM can log in / go online; offline play never needs the server.
+const WARN_MIN = Math.max(0, Number(process.env.MAINTENANCE_WARN_MIN ?? 5));
+const parseWhen = (v) => { if (!v) return null; const t = Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(v) ? v : `${v}${v.length <= 16 ? ':00' : ''}+07:00`); return Number.isFinite(t) ? t : null; };
+function maintenance(now = Date.now()) {
+  if (process.env.MAINTENANCE === '1') return { on: true, active: true, message: process.env.MAINTENANCE_MSG || 'Server sedang diperbarui', startsAt: 0, endsAt: parseWhen(process.env.MAINTENANCE_END), env: true };
+  const m = db.maint;
+  if (!m || !m.on) return { on: false, active: false };
+  return { on: true, active: now >= m.startsAt, message: m.message, startsAt: m.startsAt, endsAt: m.endsAt || null };
+}
+const blockedByMaintenance = (p) => maintenance().active && !isGM(p);
+const maintBody = () => { const m = maintenance(); return { error: 'Sedang Maintenance', maintenance: m }; };
+let kicked = 0;
+function maintTick() {
+  const m = maintenance();
+  if (!m.on) { kicked = 0; return; }
+  if (!m.active) {
+    // warning countdown to everyone online
+    for (const [ws] of clients) if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'maint', maintenance: m, now: Date.now() }));
+    return;
+  }
+  if (kicked === m.startsAt) return;
+  kicked = m.startsAt;
+  persist(true); // everything is saved before anyone is sent away
+  for (const [ws, c] of clients) {
+    if (isGM(c.player)) continue;
+    if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'maint', maintenance: m, now: Date.now(), kick: true }));
+    ws.close(4006, 'maintenance');
+  }
+}
+setInterval(maintTick, 1000).unref();
+
 function publicProfile(p) {
   if (isGM(p)) {
     // the owner's account: every house and every permanent item, no spend counted
-    return { id: p.id, name: p.name, cash: p.cash, berlian: p.berlian, houses: HOUSES.map((h) => h.id), permanent: PREMIUM_ITEMS.filter((i) => i.permanent).map((i) => i.id), google: true, spent: 0, title: GM_TITLE.id, gm: true, ...extraProfile(p, true) };
+    return { id: p.id, name: p.name, cash: p.cash, berlian: p.berlian, houses: HOUSES.map((h) => h.id), permanent: PREMIUM_ITEMS.map((i) => i.id), google: true, spent: 0, title: GM_TITLE.id, gm: true, ...extraProfile(p, true), owns: gmOwns() };
   }
   return { id: p.id, name: p.name, cash: p.cash, berlian: p.berlian, houses: p.houses, permanent: p.permanent, google: !!p.googleSub, spent: p.spent || 0, title: titleId(p), gm: false, ...extraProfile(p, false) };
 }
-/** Costumes, worn costume and first-top-up promo status (events branch). GM owns every costume. */
+/** Does the account own this weapon (through a permanent shop item)? GM owns all. */
+function ownsWeapon(p, weapon) {
+  if (isGM(p)) return true;
+  return (p.permanent || []).some((id) => { const it = findPremium(id); return it && (it.weapons || []).includes(weapon); });
+}
+/** Costumes, worn costume, weapon skins and first-top-up promo status (events branch). GM owns every costume and skin. */
 function extraProfile(p, gm) {
   return {
     costumes: gm ? COSTUMES.map((c) => c.id) : p.costumes || [],
     costume: p.costume || null,
+    skins: gm ? WEAPON_SKINS.map((x) => x.id) : p.skins || [],
+    skinOn: p.skinOn || {},
     starterTitle: p.starterTitle || null,
     promo: gm ? { claimed: true, tier: null } : { claimed: !!p.promo, tier: p.promo ? p.promo.tier : null },
   };
@@ -361,6 +415,7 @@ async function googleLogin(req, res, body) {
   }
   p.email = typeof claims.email === 'string' ? claims.email.slice(0, 120) : null; // kept server-side only (support, GM check)
   p.emailVerified = claims.email_verified === true || claims.email_verified === 'true';
+  if (blockedByMaintenance(p)) { send(res, 503, maintBody()); return; }
   p.lastLogin = new Date().toISOString();
   const token = newSession(p);
   persist(true);
@@ -372,10 +427,10 @@ async function api(req, res, url) {
   const route = `${req.method} ${url.pathname}`;
   if (req.method === 'OPTIONS') { send(res, 204, ''); return; }
   if (route === 'GET /api/health' || route === 'GET /healthz') {
-    send(res, 200, { ok: true, online: LOGIN_MODE !== 'off', login: LOGIN_MODE, googleClientId: GOOGLE_CLIENT_ID || null, topup: SERVER_KEY ? (IS_PRODUCTION ? 'midtrans' : 'midtrans-sandbox') : DEMO_ALLOWED ? 'demo' : 'off', players: clients.size });
+    send(res, 200, { ok: true, maintenance: maintenance(), online: LOGIN_MODE !== 'off', login: LOGIN_MODE, googleClientId: GOOGLE_CLIENT_ID || null, topup: SERVER_KEY ? (IS_PRODUCTION ? 'midtrans' : 'midtrans-sandbox') : DEMO_ALLOWED ? 'demo' : 'off', players: clients.size });
     return;
   }
-  if (route === 'GET /api/catalog') { send(res, 200, { houses: HOUSES, premium: PREMIUM_ITEMS, packages: TOPUP_PACKAGES, titles: TITLES, costumes: COSTUMES, promo: FIRST_TOPUP_PROMO, regularBonus: REGULAR_TOPUP_BONUS.map((r) => ({ ...r, max: Number.isFinite(r.max) ? r.max : null })) }); return; }
+  if (route === 'GET /api/catalog') { send(res, 200, { houses: HOUSES, premium: PREMIUM_ITEMS, packages: TOPUP_PACKAGES, titles: TITLES, costumes: COSTUMES, skins: WEAPON_SKINS, promo: FIRST_TOPUP_PROMO, regularBonus: REGULAR_TOPUP_BONUS.map((r) => ({ ...r, max: Number.isFinite(r.max) ? r.max : null })) }); return; }
   if (route === 'POST /api/dev/clock') {
     // tests / previews only: move the event clock. Never on a live server.
     if (!DEV_CLOCK) { send(res, 404, { error: 'not found' }); return; }
@@ -404,6 +459,7 @@ async function api(req, res, url) {
   }
   if (route === 'POST /api/guest') {
     if (LOGIN_MODE !== 'guest') { send(res, 403, { error: 'Masuk dengan Google dulu', login: LOGIN_MODE }); return; }
+    if (maintenance().active) { send(res, 503, maintBody()); return; }
     if (limited(`guest:${ipOf(req)}`, 20, 3600_000)) { send(res, 429, { error: 'terlalu banyak akun baru' }); return; }
     const id = crypto.randomUUID();
     const p = { id, name: cleanName(body.name), sessions: [], cash: 250, berlian: 0, houses: [], permanent: [], createdAt: new Date().toISOString() };
@@ -416,6 +472,21 @@ async function api(req, res, url) {
   const p = tokenPlayer(req);
   if (!p) { send(res, 401, { error: 'login dulu' }); return; }
   if (!allowedOnline(p)) { send(res, 401, { error: 'Masuk dengan Google dulu', guest: true }); return; }
+  if (route === 'POST /api/maintenance') {
+    // GM only: start (with a warning countdown) or end maintenance. env MAINTENANCE=1 can't be ended here.
+    if (!isGM(p)) { send(res, 403, { error: 'khusus GM' }); return; }
+    if (body.on) {
+      const warn = Math.max(0, Math.min(60, Number(body.minutes ?? WARN_MIN)));
+      const startsAt = Date.now() + warn * 60_000;
+      const endsAt = parseWhen(body.endsAt) || (body.durationMin ? startsAt + Math.min(1440, Number(body.durationMin)) * 60_000 : null);
+      db.maint = { on: true, startsAt, endsAt, message: String(body.message || 'Update game').replace(/[\u0000-\u001f<>]/g, '').slice(0, 160), by: p.id };
+    } else db.maint = { on: false };
+    persist(true);
+    maintTick();
+    send(res, 200, { maintenance: maintenance() });
+    return;
+  }
+  if (route !== 'POST /api/logout' && blockedByMaintenance(p)) { send(res, 503, maintBody()); return; }
   if (route === 'POST /api/logout') {
     dropSession(p, bearerHash(req));
     persist();
@@ -435,47 +506,71 @@ async function api(req, res, url) {
     return;
   }
   if (route === 'POST /api/buy') {
-    const currency = body.currency === 'berlian' ? 'berlian' : 'cash';
+    // TOKO: every price comes from catalog.js; the item decides the currency (Koin or Berlian), never the phone.
+    // Koin is the in-game money the phone earns, so its current balance is taken from the request first.
     const house = findHouse(body.itemId);
-    const item = findPremium(body.itemId);
-    if (isGM(p)) {
-      // GM already owns every house and permanent item; one-off items (vest, ammo, cash case) are free
-      if (house || (item && item.permanent)) { send(res, 409, { error: 'GM sudah punya semuanya' }); return; }
-      if (item) {
-        if (item.cash) p.cash += item.cash;
-        persist(true);
-        send(res, 200, { profile: publicProfile(p), grant: { item: item.id } });
-        return;
-      }
-    }
-    if (house) {
-      if (p.houses.includes(house.id)) { send(res, 409, { error: 'rumah ini sudah punyamu' }); return; }
-      if (currency === 'berlian') {
-        if (p.berlian < house.berlian) { send(res, 402, { error: 'Berlian kurang' }); return; }
-        p.berlian -= house.berlian;
-      } else {
-        const cash = Math.floor(Number(body.cash ?? p.cash));
-        if (Number.isFinite(cash) && cash >= 0) p.cash = cash;
-        if (p.cash < house.cash) { send(res, 402, { error: 'Uang kurang' }); return; }
-        p.cash -= house.cash;
-      }
-      p.houses.push(house.id);
-      persist(true);
-      send(res, 200, { profile: publicProfile(p), grant: { house: house.id, currency } });
+    const item = house ? null : findPremium(body.itemId);
+    if (!house && !item) { send(res, 400, { error: 'barang tidak ada' }); return; }
+    if (item && item.gift) { send(res, 403, { error: 'item ini hadiah, tidak dijual' }); return; }
+    const currency = house ? 'koin' : itemCurrency(item);
+    const price = house ? house.cash : itemPrice(item);
+    if (body.currency && ({ cash: 'koin', koin: 'koin', berlian: 'berlian' })[body.currency] !== currency) {
+      send(res, 400, { error: currency === 'koin' ? 'barang ini dibeli pakai Koin' : 'barang ini dibeli pakai Berlian' });
       return;
     }
-    if (item && item.gift) { send(res, 403, { error: 'item ini hadiah, tidak dijual' }); return; }
-    if (item) {
-      if (item.permanent && p.permanent.includes(item.id)) { send(res, 409, { error: 'sudah punya' }); return; }
-      if (p.berlian < item.berlian) { send(res, 402, { error: 'Berlian kurang' }); return; }
-      p.berlian -= item.berlian;
-      if (item.permanent) p.permanent.push(item.id);
+    const permanent = house || item.permanent;
+    const owned = house ? p.houses.includes(house.id) : item.permanent && p.permanent.includes(item.id);
+    if (isGM(p)) {
+      // GM already owns every house and permanent item; one-off items (food, ammo, rockets, Koper) are free
+      if (permanent) { send(res, 409, { error: 'GM sudah punya semuanya' }); return; }
       if (item.cash) p.cash += item.cash;
       persist(true);
-      send(res, 200, { profile: publicProfile(p), grant: { item: item.id } });
+      send(res, 200, { profile: publicProfile(p), grant: { item: item.id }, currency, price: 0 });
       return;
     }
-    send(res, 400, { error: 'barang tidak ada' });
+    if (owned) { send(res, 409, { error: house ? 'rumah ini sudah punyamu' : 'sudah punya' }); return; }
+    if (item && item.needs && !ownsWeapon(p, item.needs)) { send(res, 409, { error: `beli ${item.needs === 'bazooka' ? 'Basoka' : 'senjatanya'} dulu` }); return; }
+    if (currency === 'koin') {
+      const cash = Math.floor(Number(body.cash ?? p.cash));
+      if (Number.isFinite(cash) && cash >= 0 && cash <= 100_000_000) p.cash = cash;
+      if (p.cash < price) { send(res, 402, { error: 'Koin kurang' }); return; }
+      p.cash -= price;
+    } else {
+      if (p.berlian < price) { send(res, 402, { error: 'Berlian kurang' }); return; }
+      p.berlian -= price;
+    }
+    if (house) p.houses.push(house.id);
+    else {
+      if (item.permanent) p.permanent.push(item.id);
+      if (item.cash) p.cash += item.cash;
+    }
+    persist(true);
+    send(res, 200, { profile: publicProfile(p), grant: house ? { house: house.id } : { item: item.id }, currency, price });
+    return;
+  }
+  // ---- skin senjata (Berlian), seen by everyone in the room
+  if (route === 'POST /api/skin/buy') {
+    const sk = findSkin(body.id);
+    if (!sk) { send(res, 400, { error: 'skin tidak ada' }); return; }
+    p.skins = p.skins || [];
+    if (isGM(p) || p.skins.includes(sk.id)) { send(res, 409, { error: 'skin ini sudah punyamu' }); return; }
+    if (p.berlian < sk.berlian) { send(res, 402, { error: 'Berlian kurang' }); return; }
+    p.berlian -= sk.berlian;
+    p.skins.push(sk.id);
+    p.skinOn = { ...(p.skinOn || {}), [sk.weapon]: sk.id };
+    persist(true);
+    send(res, 200, { profile: publicProfile(p) });
+    return;
+  }
+  if (route === 'POST /api/skin/wear') {
+    const weapon = String(body.weapon || '');
+    const id = body.id ? String(body.id) : null;
+    const sk = id ? findSkin(id) : null;
+    if (id && (!sk || sk.weapon !== weapon || !(isGM(p) || (p.skins || []).includes(id)))) { send(res, 403, { error: 'skin ini belum punyamu' }); return; }
+    p.skinOn = { ...(p.skinOn || {}) };
+    if (id) p.skinOn[weapon] = id; else delete p.skinOn[weapon];
+    persist();
+    send(res, 200, { profile: publicProfile(p) });
     return;
   }
   if (route === 'POST /api/topup') { await createTopup(p, body, req, res); return; }
@@ -587,6 +682,7 @@ wss.on('connection', (ws) => {
       const id = byTokenHash.get(tokenHash);
       const player = id && db.players[id];
       if (!player || !allowedOnline(player)) { ws.close(4003, 'bad token'); return; }
+      if (blockedByMaintenance(player)) { ws.send(JSON.stringify({ t: 'maint', maintenance: maintenance(), kick: true })); ws.close(4006, 'maintenance'); return; }
       clearTimeout(hello);
       const room = pickRoom();
       rooms.get(room).add(ws);
@@ -638,7 +734,7 @@ setInterval(() => {
     const list = [];
     for (const ws of set) {
       const c = clients.get(ws);
-      if (c && c.state) list.push({ ...c.state, id: c.player.id, n: c.player.name, g: titleId(c.player), gm: isGM(c.player), k: c.player.costume || null });
+      if (c && c.state) list.push({ ...c.state, id: c.player.id, n: c.player.name, g: titleId(c.player), gm: isGM(c.player), k: c.player.costume || null, sk: (c.player.skinOn || {})[c.state.w] || null });
     }
     broadcast(roomId, { t: 'snap', ts: now, p: list });
   }

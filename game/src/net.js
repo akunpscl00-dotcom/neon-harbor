@@ -4,7 +4,8 @@
 import * as THREE from 'three';
 import { Human } from './human.js';
 import { VEHICLES } from './config.js';
-import { findTitle } from './catalog.js';
+import { findTitle, findSkin } from './catalog.js';
+import { findCostume } from './costumes.js';
 
 const TOKEN_KEY = 'neon-harbor.online.token';
 const GUEST_KEY = 'neon-harbor.online.guest'; // old guest token kept so its progress can be linked once
@@ -111,6 +112,11 @@ export function drawTag(c, text, titleId, phase = 0) {
     x.shadowColor = '#000'; x.shadowBlur = 3;
     x.fillText(label, 128, top + 29);
     x.restore();
+  } else if (t && t.plain) {
+    // NEWBIE: just grey text, no plate border, no glow, no icon (plainer than ELITE on purpose)
+    x.font = 'bold 22px sans-serif';
+    x.fillStyle = t.color;
+    x.fillText(t.name.toUpperCase(), 128, 35);
   } else if (t) {
     x.font = 'bold 24px sans-serif';
     const label = t.name.toUpperCase();
@@ -205,6 +211,8 @@ class Remote {
 
   push(ts, s) {
     if ((s.g || null) !== this.title || s.n !== this.name) { this.title = s.g || null; this.name = s.n; retitle(this.tag, this.name, this.title); }
+    if ((s.k || null) !== (this.costume || null)) { this.costume = s.k || null; this.body.setCostume(findCostume(this.costume)); }
+    this.skin = s.sk ? findSkin(s.sk) : null;
     this.buffer.push({ ts, ...s });
     if (this.buffer.length > 20) this.buffer.shift();
   }
@@ -232,7 +240,7 @@ class Remote {
       if (c.c) this.car.material.color.set(c.c);
     } else {
       Object.assign(this.body, { x, y, z, heading: h, speed: c.sp, aiming: !!c.a });
-      this.body.setArmed(c.w && c.w !== 'fists', c.w);
+      this.body.setArmed(c.w && c.w !== 'fists' && c.w !== 'knife', c.w, this.skin);
       this.body.animate(dt);
       this.body.sync();
     }
@@ -275,7 +283,8 @@ export class Online {
     });
     const j = await r.json().catch(() => ({}));
     if (j.profile) this.setProfile(j.profile);
-    if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status, guest: !!j.guest });
+    if (j.maintenance) this.maintenance = j.maintenance;
+    if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status, guest: !!j.guest, maintenance: j.maintenance || null });
     return j;
   }
 
@@ -291,6 +300,7 @@ export class Online {
       this.loginMode = j.login || 'guest';
       this.probed = true;
       this.googleClientId = j.googleClientId || null;
+      this.maintenance = j.maintenance || { on: false, active: false };
     } catch {
       this.available = false;
     }
@@ -350,7 +360,8 @@ export class Online {
       body: JSON.stringify({ credential, linkGuest: !!guest }),
     });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+    if (j.maintenance) this.maintenance = j.maintenance;
+    if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { maintenance: j.maintenance || null });
     if (j.linked || guest) { try { localStorage.removeItem(GUEST_KEY); } catch { /* */ } }
     this.token = j.token;
     try { localStorage.setItem(TOKEN_KEY, j.token); } catch { /* */ }
@@ -368,7 +379,12 @@ export class Online {
 
   setProfile(p) {
     const wasGM = this.gm;
+    const oldCostume = this.profile ? this.profile.costume : undefined;
+    const oldSkins = this.profile ? JSON.stringify(this.profile.skinOn || {}) : '';
     this.profile = p;
+    const pl = this.game.player;
+    if (pl && p && (p.costume || null) !== (oldCostume ?? null)) pl.body.setCostume(findCostume(p.costume));
+    if (pl && p && JSON.stringify(p.skinOn || {}) !== oldSkins) { const w = pl.weapon; pl.body.setArmed(pl.body.armed, w, this.skinFor(w)); }
     // GM powers come only from the server's profile (gm:true), never from anything stored on the phone
     if (this.gm && !wasGM && this.game.player && this.game.mode !== 'title') this.game.applyOnlineProfile();
     this.game.hud.berlian(this);
@@ -398,7 +414,8 @@ export class Online {
     ws.onmessage = (e) => this.onMessage(JSON.parse(e.data));
     ws.onclose = (ev) => {
       this.ws = null;
-      if ([4003, 4004, 4005].includes(ev.code)) this.wantOnline = false; // not allowed: don't keep retrying
+      if ([4003, 4004, 4005, 4006].includes(ev.code)) this.wantOnline = false;
+      if (ev.code === 4006) this.game.hud.big('SEDANG MAINTENANCE', 'Progresmu sudah disimpan. Main offline dulu ya, nanti online lagi.'); // not allowed: don't keep retrying
       const was = this.connected;
       this.connected = false;
       for (const r of this.remotes.values()) r.remove();
@@ -445,8 +462,32 @@ export class Online {
     } else if (m.t === 'wallet') {
       this.setProfile(m.profile);
       const up = m.titleUp && findTitle(m.titleUp);
-      if (up) { g.hud.titleUp(up, m.note); } else if (m.note) { g.hud.big('TOP UP BERHASIL', m.note); }
+      // rewards (events, GM gifts) carry a grant the game applies here: Koin, bullets, vest, weapons
+      if (m.grant && g.mode !== 'title') g.applyGrant(m.grant);
+      if (m.promo && g.mode !== 'title') g.applyOnlineProfile();
+      if (up) { g.hud.titleUp(up, m.note); } else if (m.promo) { g.hud.big('PROMO TOP UP PERTAMA', m.note); } else if (m.grant) { g.hud.big('HADIAH', m.note); } else if (m.note) { g.hud.big('TOP UP BERHASIL', m.note); }
       g.menu.refreshOpenPanels();
+    } else if (m.t === 'hunt') {
+      this.hunt = m.hunt;
+      if (g.eventWorld) g.eventWorld.setHunt(m.hunt);
+      g.menu.refreshOpenPanels();
+    } else if (m.t === 'announce') {
+      g.hud.big('PENGUMUMAN GM', m.text);
+      g.hud.chat(`GM ${m.from}`, m.text, false, 'gm', true);
+    } else if (m.t === 'maint') {
+      // maintenance: a warning countdown first, then the server saves everyone and disconnects
+      this.maintenance = m.maintenance;
+      if (m.kick) { g.saveGame(true); this.syncCash(); this.wantOnline = false; return; }
+      const left = Math.max(0, Math.ceil((m.maintenance.startsAt - (m.now || Date.now())) / 1000));
+      const key = left > 60 ? Math.ceil(left / 60) : left > 10 ? Math.ceil(left / 10) * 10 : left;
+      if (key !== this.maintWarn) {
+        this.maintWarn = key;
+        const txt = left > 60 ? `${Math.ceil(left / 60)} menit` : `${left} detik`;
+        g.hud.feed(`MAINTENANCE dalam ${txt}: ${m.maintenance.message || ''}`);
+        if (left === 300 || left === 60 || left === 10 || this.maintFirst !== m.maintenance.startsAt) { this.maintFirst = m.maintenance.startsAt; g.hud.big('MAINTENANCE SEBENTAR LAGI', `Server update dalam ${txt}. Progresmu disimpan otomatis.`); }
+      }
+    } else if (m.t === 'gmres') {
+      g.hud.feed(m.error ? `GM: ${m.error}` : `GM: perintah "${m.op}" berhasil${m.count ? ` (${m.count} pemain)` : ''}`);
     }
   }
 
@@ -467,6 +508,28 @@ export class Online {
     animateTag(this.selfTag, dt);
   }
 
+  /** The skin worn on this weapon (catalog WEAPON_SKINS entry) or null. */
+  skinFor(weapon) { const id = this.profile && this.profile.skinOn ? this.profile.skinOn[weapon] : null; return id ? findSkin(id) : null; }
+
+  // ---- events (the server decides everything; the phone only asks)
+  wsSend(msg) { if (this.ws && this.connected) this.ws.send(JSON.stringify(msg)); }
+  huntChest(id) { this.wsSend({ t: 'hunt', op: 'chest', id }); }
+  huntHit(dmg) { this.wsSend({ t: 'hunt', op: 'hit', dmg: Math.round(dmg) }); }
+  gmCmd(op, extra = {}) { this.wsSend({ t: 'gm', op, ...extra }); }
+  async events() { const j = await this.request('GET', '/api/events'); this.eventState = j.events; if (this.game.eventWorld) this.game.eventWorld.setSeason(j.events.season); return j.events; }
+  async claimLogin() { const j = await this.request('POST', '/api/events/login', {}); this.afterClaim(j); return j; }
+  async claimSeason(id) { const j = await this.request('POST', '/api/events/season', { id }); this.afterClaim(j); return j; }
+  afterClaim(j) {
+    if (j.events) this.eventState = j.events;
+    if (j.grant && this.game.mode !== 'title') this.game.applyGrant(j.grant);
+    if (j.note) this.game.hud.big('HADIAH EVENT', j.note);
+  }
+  async setMaintenance(on, minutes = 5, message = '') { const j = await this.request('POST', '/api/maintenance', { on, minutes, message, durationMin: 30 }); this.maintenance = j.maintenance; return j; }
+  async buyCostume(id) { return this.request('POST', '/api/costume/buy', { id }); }
+  async wearCostume(id) { return this.request('POST', '/api/costume/wear', { id }); }
+  async buySkin(id) { return this.request('POST', '/api/skin/buy', { id }); }
+  async wearSkin(weapon, id) { return this.request('POST', '/api/skin/wear', { weapon, id }); }
+
   sendChat(text) {
     if (this.ws && this.connected && text.trim()) this.ws.send(JSON.stringify({ t: 'chat', text }));
   }
@@ -477,6 +540,8 @@ export class Online {
     const renderTs = now + this.clockOffset - DELAY_MS;
     for (const r of this.remotes.values()) r.update(dt, renderTs);
     this.updateSelfTag(dt);
+    // event state (season decor, login, hunt schedule) every 60 s while logged in
+    if (this.available && this.token && this.profile && now - (this.lastEvents || 0) > 60_000) { this.lastEvents = now; this.events().catch(() => {}); }
     if (!this.connected || g.mode === 'title' || now - this.lastSend < SEND_MS) return;
     this.lastSend = now;
     const p = g.player;

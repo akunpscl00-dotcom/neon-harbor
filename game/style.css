@@ -218,6 +218,8 @@ html.touch #online-ui .key { display: none; }
   clip-path: polygon(0 0, 100% 0, 100% 45%, 50% 100%, 0 45%); }
 @keyframes gm-sweep { from { background-position: 100% 0; } to { background-position: -200% 0; } }
 @keyframes gm-pulse { 50% { box-shadow: 0 0 16px #ff2020, 0 0 4px #ffcc33; } }
+/* NEWBIE: plain grey text only, deliberately plainer than ELITE (no border, no glow, no icon) */
+.gelar-newbie { border: none; background: none; text-shadow: none; box-shadow: none; padding: 0 2px; font-weight: 700; }
 #chat-log b.gm-name { color: #d01818; text-shadow: 0 0 6px #ff4d4d88, 0 0 1px #fff; }
 #chat-log .gelar-up { color: var(--gc); font-style: normal; font-weight: 700; }
 .gelar-big { color: var(--gc); text-shadow: 0 0 24px var(--gc), 0 4px 0 #0008; }
@@ -232,3 +234,36 @@ html.touch #online-ui .key { display: none; }
 .gelar-row.mine { background: #ffffff14; color: #fff; }
 html.touch .gelar-table { grid-template-columns: 1fr 1fr; font-size: 11px; }
 html.touch .gelar-prog small { font-size: 11px; }
+
+/* ---- events branch: shop 2 mata uang, event panel, maintenance, bulletin */
+.wallet { display: flex; gap: 14px; flex-wrap: wrap; font-weight: 800; }
+.wallet .koin { color: #ffd23f; }
+.shop-head { margin: 14px 0 4px; font-size: 16px; letter-spacing: 2px; color: var(--gold); text-transform: uppercase; border-bottom: 1px solid #fff2; }
+.shop-tabs.sub button { font-size: 15px; padding: 6px 12px; }
+.swatch { display: inline-block; width: 18px; height: 18px; border-radius: 3px; margin-right: 8px; vertical-align: -3px; border: 1px solid #fff5; }
+.bonus { font-size: 13px; color: #7cff6b; margin-left: 6px; letter-spacing: 1px; }
+.bonus.promo { color: #ff9cf0; }
+.promo-banner { margin: 6px 0 10px; padding: 10px 14px; border: 2px solid #ff2fd0; border-radius: 6px; background: linear-gradient(90deg, #3a0a40cc, #10204acc); }
+.promo-banner > b { color: #ff9cf0; letter-spacing: 2px; display: block; }
+.promo-banner small { display: block; color: #ccc; }
+.promo-banner .tier { font-size: 15px; margin: 2px 0; } .promo-banner .tier b { color: #ffd23f; margin-right: 6px; }
+.login-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin: 6px 0; }
+.login-days .day { border: 1px solid #fff3; border-radius: 4px; padding: 6px; text-align: center; font-size: 13px; background: #0006; }
+.login-days .day small { display: block; color: #bbb; } .login-days .day.done { border-color: #7cff6b; background: #12331a; }
+.login-days .day.next { border-color: #ffd23f; box-shadow: 0 0 8px #ffd23f88; }
+.gm-panel { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; padding: 8px; border: 2px solid #8b0000; border-radius: 6px; background: #2a0000aa; }
+.gm-panel label { display: flex; flex-direction: column; font-size: 13px; } .gm-panel input, .gm-panel select { font-size: 15px; padding: 4px; }
+.gm-panel button { font-size: 15px !important; padding: 6px 10px !important; }
+.maint-strip { margin: 6px 0; padding: 6px 12px; border: 1px solid #ffb020; color: #ffd27a; background: #3a2400cc; border-radius: 4px; max-width: 92vw; }
+.overlay { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: rgba(5, 2, 12, 0.82); }
+.overlay .panel { height: auto; max-height: 90vh; overflow: auto; padding: 18px 22px; box-sizing: border-box; }
+.overlay .panel { display: block; }
+.overlay h2 { color: var(--gold); margin: 0 0 8px; font-style: italic; }
+.maint .panel { width: min(560px, 94vw); text-align: center; align-items: center; }
+.maint-icon { width: 64px; height: 64px; margin: 6px auto; border: 6px solid #ffb020; border-radius: 50%; border-top-color: transparent; animation: spin 1.6s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.maint-msg { font-size: 20px; } .maint-eta { color: #ffd27a; font-weight: 800; }
+.bulletin section { border-bottom: 1px solid #fff2; padding: 6px 0; } .bulletin h3 { margin: 4px 0; color: #ff9cf0; } .bulletin h3 small { color: #aaa; font-size: 13px; margin-left: 8px; }
+.bulletin .b-title { font-weight: 800; margin: 2px 0; } .bulletin li { margin: 3px 0; font-size: 15px; }
+.legal-links a { color: #8fd3ff; }
+#ui-event { pointer-events: auto; }

@@ -23,14 +23,67 @@ export class Combat {
   /** Every person who can be shot right now. */
   targets() {
     const g = this.game;
-    return [...g.peds.list, ...g.police.cops, ...g.missions.enemies, g.player.body];
+    return [...g.peds.list, ...g.police.cops, ...g.missions.enemies, g.player.body, ...(g.eventWorld ? g.eventWorld.targets() : [])];
+  }
+
+  /**
+   * Granat / Basoka: the grenade flies in an arc and goes off after a moment, the rocket flies straight
+   * and goes off at the first thing it meets. Area damage falls off with distance (radius = w.blast).
+   */
+  launch(shooter, weaponId, eye, dir, muzzle) {
+    const w = WEAPONS[weaponId];
+    const g = this.game;
+    play(w.sound);
+    if (w.throw) {
+      const t = Math.min(w.range, this.trace(shooter, eye, dir, w.range).t);
+      const x = eye.x + dir.x * t; const z = eye.z + dir.z * t;
+      g.effects.tracer(muzzle.x, muzzle.y, muzzle.z, x, 0.3, z);
+      this.pending = this.pending || [];
+      this.pending.push({ x, z, timer: 0.9, w, byPlayer: true });
+    } else {
+      const r = this.trace(shooter, eye, dir, w.range);
+      const end = { x: eye.x + dir.x * r.t, y: eye.y + dir.y * r.t, z: eye.z + dir.z * r.t };
+      g.effects.tracer(muzzle.x, muzzle.y, muzzle.z, end.x, end.y, end.z);
+      g.effects.carSmoke(muzzle.x, muzzle.y, muzzle.z, false);
+      this.blast(end.x, end.z, w, true);
+    }
+    g.police.crime('gunfire', shooter.x, shooter.z);
+  }
+
+  blast(x, z, w, byPlayer) {
+    const g = this.game;
+    g.effects.explosion(x, 0.5, z);
+    play('explosion', Math.hypot(x - g.player.x, z - g.player.z));
+    g.peds.panic(x, z, 60);
+    g.effects.shake = Math.max(g.effects.shake, 0.4);
+    for (const h of this.targets()) {
+      if (!h.alive || h.inVehicle) continue;
+      const d = Math.hypot(h.x - x, h.z - z);
+      if (d > w.blast) continue;
+      const dmg = w.damage * (1 - (d / w.blast) * 0.7);
+      if (h === g.player.body) { g.player.takeDamage(dmg * 0.4); continue; }
+      this.hurt(h, h.isBoss ? Math.min(40, dmg) : dmg, g.player.body, byPlayer);
+    }
+    for (const v of vehicles) {
+      const d = Math.hypot(v.x - x, v.z - z);
+      if (d < w.blast) { v.damage(w.damage * 0.5 * (1 - d / w.blast)); if (byPlayer) v.lastHitByPlayer = true; }
+    }
+  }
+
+  /** Grenades counting down. */
+  updatePending(dt) {
+    if (!this.pending) return;
+    for (const b of [...this.pending]) {
+      b.timer -= dt;
+      if (b.timer <= 0) { this.pending.splice(this.pending.indexOf(b), 1); this.blast(b.x, b.z, b.w, b.byPlayer); }
+    }
   }
 
   /**
    * Fire one shot (or a shotgun's pellets) from `muzzle` along `dir` (unit Vector3), aiming from `eye`.
    * `shooter` is the Human firing (it is never hit by its own shot).
    */
-  shoot(shooter, weaponId, eye, dir, muzzle, isPlayer) {
+  shoot(shooter, weaponId, eye, dir, muzzle, isPlayer, dmgScale = 1) {
     const w = WEAPONS[weaponId];
     const g = this.game;
     const pellets = w.pellets ?? 1;
@@ -50,12 +103,12 @@ export class Combat {
       if (result.human) {
         anyHit = true;
         g.effects.blood(end.x, end.y, end.z);
-        this.hurt(result.human, w.damage, shooter, isPlayer);
+        this.hurt(result.human, w.damage * dmgScale, shooter, isPlayer);
       } else if (result.vehicle) {
         anyHit = true;
         g.effects.sparks(end.x, end.y, end.z, 5);
         play('hit', dist);
-        result.vehicle.damage(w.damage * 0.35);
+        result.vehicle.damage(w.damage * 0.35 * dmgScale);
         if (isPlayer) result.vehicle.lastHitByPlayer = true;
         if (isPlayer && result.vehicle.model.police) g.police.crime('copcar', end.x, end.z);
       } else if (result.t < w.range) {
@@ -109,8 +162,8 @@ export class Combat {
   }
 
   /** A punch in front of the attacker. */
-  melee(attacker, byPlayer) {
-    const w = WEAPONS.fists;
+  melee(attacker, byPlayer, weaponId = 'fists') {
+    const w = WEAPONS[weaponId] || WEAPONS.fists;
     const fx = Math.sin(attacker.heading);
     const fz = Math.cos(attacker.heading);
     let hit = false;
@@ -134,6 +187,7 @@ export class Combat {
   /** Burning wrecks blow up after a few seconds and take their surroundings with them. */
   updateWrecks(dt) {
     const g = this.game;
+    this.updatePending(dt);
     for (const v of [...vehicles]) {
       if (v.health < 40 && !v.wrecked) {
         v.smokeTimer -= dt;

@@ -1,5 +1,6 @@
 // Low-poly people: the player, pedestrians, police officers and gang members share this body.
 import * as THREE from 'three';
+import { WEAPONS } from './config.js';
 
 const geo = {
   torso: new THREE.BoxGeometry(0.56, 0.66, 0.3),
@@ -112,12 +113,31 @@ export class Human {
     this.sync();
   }
 
-  setArmed(armed, weaponId = null) {
-    this.armed = armed;
-    this.gun.visible = armed;
-    // longer gun for the AK47, stubby for the UZI (WEAPONS[id].gun scales the barrel)
-    const len = { ak47: 1.7, uzi: 0.7 }[weaponId] ?? 1;
-    this.gun.scale.z = len;
+  /**
+   * Show the weapon in the hand. weaponId picks its shape (WEAPONS[id].gun = width/height/length), skin
+   * (an entry of WEAPON_SKINS or null) its colours: everyone in the room sees the same skin.
+   */
+  setArmed(armed, weaponId = null, skin = null) {
+    const w = WEAPONS[weaponId];
+    // a knife is held even though it's melee
+    const show = !!armed || !!(w && w.gun && w.melee);
+    this.armed = !!armed;
+    this.gun.visible = show;
+    const [sx, sy, sz] = (w && w.gun) || [1, 1, 1];
+    this.gun.scale.set(sx, sy, sz);
+    const key = `${weaponId}|${skin ? skin.id : ''}`;
+    if (key === this.gunKey) return;
+    this.gunKey = key;
+    for (const m of this.gunParts || []) this.gun.remove(m);
+    this.gunParts = [];
+    this.gun.material = mat(skin ? skin.color : weaponId === 'knife' ? '#c9ced6' : weaponId === 'grenade' ? '#3d4a2a' : '#1b1b1b');
+    if (skin && (skin.glow || skin.camo)) {
+      // a glowing (or camo) stripe along the gun
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.03, 0.36), skin.glow ? glow(skin.glow) : mat(skin.camo));
+      stripe.position.set(0, -0.6 + 0.07, 0.16);
+      this.gun.add(stripe);
+      this.gunParts.push(stripe);
+    }
   }
 
   /**

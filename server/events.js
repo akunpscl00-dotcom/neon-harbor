@@ -10,10 +10,17 @@ import { findCostume, COSTUMES } from '../game/src/costumes.js';
 import { findPremium } from '../game/src/catalog.js';
 import { blockCenter, roadCenter, PARKS } from '../game/src/config.js';
 
+/**
+ * Every event has a start (WIB). From `announceDays` (default 5, "H-5") before the start it shows in the
+ * Event panel / bulletin as "Segera hadir" with a countdown; it becomes active at the start.
+ */
+export const ANNOUNCE_DAYS = 5;
 export const EVENT_CONFIG = {
   login: {
+    name: 'Kumpul Login 7 Hari',
+    start: '2026-12-04T00:00',
     enabled: true,
-    // day 1..7. cash = in-game $, berlian = Berlian, ammoAll = bullets for every gun, armor = full vest
+    // day 1..7. cash = Koin (in-game money), berlian = Berlian, ammoAll = bullets for every gun, armor = full vest
     rewards: [
       { cash: 500 },
       { berlian: 5 },
@@ -25,6 +32,8 @@ export const EVENT_CONFIG = {
     ],
   },
   hunt: {
+    name: 'Berburu Harta & Bos',
+    start: '2026-12-04T00:00',
     enabled: true,
     hoursWIB: [10, 13, 16, 19, 21], // starts at the top of these hours
     durationMin: 15,
@@ -33,6 +42,8 @@ export const EVENT_CONFIG = {
     boss: { name: 'Bos Pelabuhan', hp: 600, reward: { cash: 5000, berlian: 30, costume: 'pemburu_harta' } },
   },
   season: {
+    name: 'Natal & Tahun Baru',
+    start: '2026-12-20T00:00',
     decor: { from: '2026-12-20T00:00', to: '2027-01-01T23:59' },
     fireworks: { from: '2026-12-31T18:00', to: '2027-01-01T03:00' },
     claims: [
@@ -40,7 +51,7 @@ export const EVENT_CONFIG = {
       { id: 'tahunbaru', name: 'Hadiah Tahun Baru', from: '2026-12-31T00:00', to: '2027-01-01T23:59', costume: 'kembang_api' },
     ],
   },
-  topupBonus: { enabled: false, pct: 20, from: '2026-12-24T00:00', to: '2026-12-31T23:59' },
+  topupBonus: { name: 'Bonus Top Up', start: '2026-12-24T00:00', enabled: false, pct: 20, from: '2026-12-24T00:00', to: '2026-12-31T23:59' },
   gm: { maxBerlian: 1000, maxCash: 100000 },
 };
 
@@ -48,6 +59,28 @@ const WIB = 7 * 3600_000;
 export const wibDay = (ms) => new Date(ms + WIB).toISOString().slice(0, 10);
 export const wibTime = (s) => Date.parse(`${s}:00+07:00`);
 const within = (ms, w) => ms >= wibTime(w.from) && ms <= wibTime(w.to) + 59_999;
+const DAY = 86400_000;
+/** H-5 announcement: { soon, active, startsIn } for anything with a `start` (and optional announceDays). */
+export function announce(ev, now) {
+  const start = wibTime(ev.start || ev.from);
+  const days = ev.announceDays ?? ANNOUNCE_DAYS;
+  const active = now >= start;
+  return { active, soon: !active && now >= start - days * DAY, startsIn: Math.max(0, start - now), announceFrom: start - days * DAY };
+}
+/** Events that are announced ("Segera hadir") but not started yet, for the Event panel and bulletin. */
+export function upcoming(now, C = EVENT_CONFIG) {
+  const list = [];
+  for (const [id, ev] of Object.entries({ login: C.login, hunt: C.hunt, season: C.season, topupBonus: C.topupBonus })) {
+    if (!ev || ev.enabled === false) continue;
+    const a = announce(ev, now);
+    if (a.soon) list.push({ id, name: ev.name, from: ev.start, startsIn: a.startsIn });
+  }
+  for (const c of C.season.claims) {
+    const a = announce(c, now);
+    if (a.soon) list.push({ id: c.id, name: c.name, from: c.from, startsIn: a.startsIn });
+  }
+  return list;
+}
 const prevDay = (day) => wibDay(Date.parse(`${day}T12:00:00+07:00`) - 86400_000);
 
 /** Hunt spots: sidewalk corners all over the city + park centres for the boss. */
@@ -79,7 +112,7 @@ export function createEvents({ db, persist, isGM, notifyPlayer, broadcast, publi
     }
     return out;
   }
-  const describe = (g) => [g.cash && `$${g.cash.toLocaleString('en-US')}`, g.berlian && `${g.berlian} Berlian`, g.ammoAll && `${g.ammoAll} peluru`, g.armor && 'rompi',
+  const describe = (g) => [g.cash && `${g.cash.toLocaleString('id-ID')} Koin`, g.berlian && `${g.berlian} Berlian`, g.ammoAll && `${g.ammoAll} peluru`, g.armor && 'rompi',
     g.costume && `kostum ${findCostume(g.costume).name}`, g.item && findPremium(g.item).name].filter(Boolean).join(' + ');
   const tell = (p, g, note) => notifyPlayer(p.id, { t: 'wallet', profile: publicProfile(p), note, grant: g });
 
@@ -108,7 +141,7 @@ export function createEvents({ db, persist, isGM, notifyPlayer, broadcast, publi
     return {
       decor: within(now, C.season.decor),
       fireworks: within(now, C.season.fireworks),
-      claims: C.season.claims.map((c) => ({ id: c.id, name: c.name, from: c.from, to: c.to, costume: c.costume, active: within(now, c) })),
+      claims: C.season.claims.map((c) => { const a = announce(c, now); return { id: c.id, name: c.name, from: c.from, to: c.to, costume: c.costume, active: within(now, c), soon: a.soon, startsIn: a.startsIn, visible: a.soon || within(now, c) }; }).filter((c) => c.visible),
     };
   }
   function claimSeason(p, id) {
@@ -275,6 +308,7 @@ export function createEvents({ db, persist, isGM, notifyPlayer, broadcast, publi
       season: { ...seasonState(now), claimed: p ? p.seasonClaims || [] : [] },
       hunt: { enabled: C.hunt.enabled, active: h || null, nextAt: nextSlot(now), hoursWIB: C.hunt.hoursWIB, durationMin: C.hunt.durationMin, chestReward: C.hunt.chestReward, boss: C.hunt.boss },
       topupBonus: { enabled: !!topupBonusPct(now), pct: C.topupBonus.pct, from: C.topupBonus.from, to: C.topupBonus.to },
+      upcoming: upcoming(now, C),
       gm: p ? isGM(p) : false,
     };
   }

@@ -80,14 +80,14 @@ const gmState = await GM.page.evaluate(() => {
   return { gm: on.gm, title: on.title, owned: [...p.owned].sort(), ammo: Object.fromEntries(Object.entries(p.ammo).map(([k, v]) => [k, Number.isFinite(v) ? v : 'inf'])), houses: [...g.houses].length };
 });
 ok(gmState.gm === true && gmState.title === 'gm', `GM client: server says gm, title GM (${gmState.title})`);
-ok(['fists', 'pistol', 'shotgun', 'smg'].every((w) => gmState.owned.includes(w)) && ['pistol', 'smg', 'shotgun'].every((w) => gmState.ammo[w] === 'inf'), `GM has every weapon with unlimited ammo (${JSON.stringify(gmState.ammo)})`);
+ok(['fists', 'knife', 'pistol', 'uzi', 'ak47', 'shotgun', 'sniper', 'grenade', 'bazooka'].every((w) => gmState.owned.includes(w)) && ['pistol', 'uzi', 'shotgun', 'bazooka'].every((w) => gmState.ammo[w] === 'inf'), `GM has every weapon with unlimited ammo (${JSON.stringify(gmState.ammo)})`);
 ok(gmState.houses === 4, 'GM owns every house');
 const god = await GM.page.evaluate(() => {
   const g = window.neonHarbor; const p = g.player;
   p.takeDamage(500); p.takeDamage(500);
-  const mag0 = p.mag; p.selectWeapon('smg');
-  const before = p.ammo.smg;
-  return { health: p.health, alive: p.body.alive, mode: g.mode, mag0, ammoAfter: Number.isFinite(p.ammo.smg) ? p.ammo.smg : 'inf', before: Number.isFinite(before) ? before : 'inf' };
+  const mag0 = p.mag; p.selectWeapon('uzi');
+  const before = p.ammo.uzi;
+  return { health: p.health, alive: p.body.alive, mode: g.mode, mag0, ammoAfter: Number.isFinite(p.ammo.uzi) ? p.ammo.uzi : 'inf', before: Number.isFinite(before) ? before : 'inf' };
 });
 ok(god.health === 100 && god.alive && god.mode === 'play', `GM god mode: 1000 damage, still 100 health and alive (${JSON.stringify(god)})`);
 await GM.page.evaluate(() => { window.neonHarbor.onBusted(); });
@@ -96,7 +96,7 @@ await GM.page.evaluate(() => window.neonHarbor.hud.update && 0);
 const budiState = await B.page.evaluate(() => {
   const g = window.neonHarbor; const p = g.player;
   p.takeDamage(30);
-  return { gm: g.online.gm, health: p.health, smg: p.owned.has('smg') };
+  return { gm: g.online.gm, health: p.health, smg: p.owned.has('uzi') };
 });
 ok(budiState.gm === false && budiState.health === 70 && !budiState.smg, `normal player: no GM, takes damage, no free weapons (${JSON.stringify(budiState)})`);
 

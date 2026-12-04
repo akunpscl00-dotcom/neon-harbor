@@ -124,16 +124,44 @@ async function testMidtrans() {
     const other = await call(base, 'POST', '/api/guest', { name: 'Lain' });
     ok((await call(base, 'GET', `/api/topup/${orderId}`, null, other.j.token)).status === 404, "other players can't see the order");
     // shop
-    let b = await call(base, 'POST', '/api/buy', { itemId: 'paket_senjata', currency: 'berlian' }, tok);
-    ok(b.status === 200 && b.j.profile.berlian === 428 && b.j.profile.permanent.includes('paket_senjata'), 'buy Paket Senjata for 150 Berlian');
-    b = await call(base, 'POST', '/api/buy', { itemId: 'paket_senjata', currency: 'berlian' }, tok);
+    let b = await call(base, 'POST', '/api/buy', { itemId: 'w_uzi', currency: 'berlian' }, tok);
+    ok(b.status === 200 && b.j.profile.berlian === 458 && b.j.profile.permanent.includes('w_uzi'), 'buy Uzi for 120 Berlian (578 -> 458)');
+    b = await call(base, 'POST', '/api/buy', { itemId: 'w_uzi', currency: 'berlian' }, tok);
     ok(b.status === 409, 'cannot buy a permanent item twice');
     b = await call(base, 'POST', '/api/buy', { itemId: 'rumah', currency: 'berlian' }, tok);
-    ok(b.status === 200 && b.j.profile.berlian === 28 && b.j.profile.houses.includes('rumah'), 'buy Rumah Bayview Hill for 400 Berlian');
-    b = await call(base, 'POST', '/api/buy', { itemId: 'villa', currency: 'berlian' }, tok);
+    ok(b.status === 400 && /Koin/.test(b.j.error), 'houses are Koin only (Berlian refused)');
+    b = await call(base, 'POST', '/api/buy', { itemId: 'w_pistol', currency: 'berlian', cash: 9999 }, tok);
+    ok(b.status === 400, 'Pistol is Koin only (Berlian refused)');
+    b = await call(base, 'POST', '/api/buy', { itemId: 'w_shotgun', currency: 'koin', cash: 999999 }, tok);
+    ok(b.status === 400, 'Shotgun is Berlian only (Koin refused)');
+    b = await call(base, 'POST', '/api/buy', { itemId: 'w_shotgun' }, tok);
+    ok(b.status === 200 && b.j.profile.berlian === 58, 'buy Shotgun for 400 Berlian, currency taken from the catalog');
+    b = await call(base, 'POST', '/api/buy', { itemId: 'w_sniper' }, tok);
     ok(b.status === 402, 'not enough Berlian -> refused');
-    b = await call(base, 'POST', '/api/buy', { itemId: 'kontrakan', currency: 'cash', cash: 6000 }, tok);
-    ok(b.status === 200 && b.j.profile.cash === 1000 && b.j.profile.houses.length === 2, 'buy Kontrakan with $5,000 cash');
+    b = await call(base, 'POST', '/api/buy', { itemId: 'rocket5' }, tok);
+    ok(b.status === 409, 'Basoka rockets need the Basoka first');
+    b = await call(base, 'POST', '/api/buy', { itemId: 'kontrakan', currency: 'koin', cash: 6000 }, tok);
+    ok(b.status === 200 && b.j.profile.cash === 1000 && b.j.profile.houses.length === 1, 'buy Kontrakan with 5.000 Koin');
+    b = await call(base, 'POST', '/api/buy', { itemId: 'w_pistol', cash: 1400 }, tok);
+    ok(b.status === 402 && /Koin/.test(b.j.error), 'Pistol 1.500 Koin: 1.400 Koin is not enough');
+    b = await call(base, 'POST', '/api/buy', { itemId: 'w_knife', cash: 1400 }, tok);
+    ok(b.status === 200 && b.j.profile.cash === 600 && b.j.profile.permanent.includes('w_knife'), 'Pisau for 800 Koin');
+    b = await call(base, 'POST', '/api/buy', { itemId: 'nasi_goreng', cash: 600 }, tok);
+    ok(b.status === 200 && b.j.profile.cash === 250, 'food: Nasi Goreng 350 Koin');
+    b = await call(base, 'POST', '/api/buy', { itemId: 'ammo_shotgun', cash: 250 }, tok);
+    ok(b.status === 200 && b.j.profile.cash === 50, 'ammo: Peluru Shotgun 200 Koin');
+    b = await call(base, 'POST', '/api/buy', { itemId: 'ammo_sniper', cash: 9999 }, tok);
+    ok(b.status === 409, 'ammo for a gun you do not own is refused');
+    b = await call(base, 'POST', '/api/buy', { itemId: 'car_marlin', cash: 6000 }, tok);
+    ok(b.status === 200 && b.j.profile.permanent.includes('car_marlin') && b.j.profile.cash === 0, 'car: Marlin Sedan 6.000 Koin, owned');
+    b = await call(base, 'POST', '/api/buy', { itemId: 'paket_senjata' }, tok);
+    ok(b.status === 400, 'old Paket Senjata Lengkap is gone from the shop');
+    b = await call(base, 'POST', '/api/skin/buy', { id: 'pistol_neon' }, tok);
+    ok(b.status === 200 && b.j.profile.berlian === 8 && b.j.profile.skins.includes('pistol_neon') && b.j.profile.skinOn.pistol === 'pistol_neon', 'weapon skin Pistol Neon 50 Berlian, worn');
+    b = await call(base, 'POST', '/api/skin/buy', { id: 'ak47_naga' }, tok);
+    ok(b.status === 402, 'skin: not enough Berlian');
+    b = await call(base, 'POST', '/api/skin/wear', { weapon: 'ak47', id: 'ak47_naga' }, tok);
+    ok(b.status === 403, 'cannot wear a skin you do not own');
     ok((await call(base, 'GET', '/api/me')).status === 401, 'no token -> 401');
     // persistence across restart
     s.child.kill('SIGTERM');
@@ -141,7 +169,7 @@ async function testMidtrans() {
     const s3 = spawn(process.execPath, [path.join(HERE, 'index.js')], { env: { ...process.env, PORT: '18902', DATA_DIR: s.dataDir, MIDTRANS_SERVER_KEY: FAKE_KEY, NODE_ENV: 'production', ALLOW_GUEST: '1' }, stdio: 'ignore' });
     await waitUp(base);
     me = await call(base, 'GET', '/api/me', null, tok);
-    ok(me.status === 200 && me.j.profile.houses.length === 2 && me.j.profile.permanent.length === 2 && me.j.profile.permanent.includes('senjata_ak47') && me.j.profile.costumes.includes('starter_neon') && me.j.profile.promo.tier === 'starter', 'account, houses, items, promo AK47 + costume survive a server restart');
+    ok(me.status === 200 && me.j.profile.houses.length === 1 && me.j.profile.permanent.length === 5 && me.j.profile.permanent.includes('w_ak47') && me.j.profile.skins.includes('pistol_neon') && me.j.profile.costumes.includes('starter_neon') && me.j.profile.promo.tier === 'starter', 'account, houses, items, promo AK47 + costume survive a server restart');
     s3.kill();
   } finally { s.child.kill(); }
 }
@@ -440,7 +468,7 @@ async function testGM() {
   await run(18909, { GM_EMAILS: ' Bos.Owner@Example.com , other@example.org', GM_SUBS: '3000003' }, async (base) => {
     const bos = await login(base, { sub: '9000009', email: 'bos.owner@example.COM', given_name: 'Bos' });
     ok(bos.status === 200 && bos.j.profile.gm === true && bos.j.profile.title === 'gm', 'GM by email, compared case-insensitively');
-    ok(bos.j.profile.houses.length === 4 && bos.j.profile.permanent.includes('paket_senjata'), 'GM profile owns every house and the full weapon pack');
+    ok(bos.j.profile.houses.length === 4 && bos.j.profile.permanent.includes('w_bazooka'), 'GM profile owns every house and every weapon');
     ok(!('email' in bos.j.profile), 'GM email still never sent to the client');
     const unverified = await login(base, { sub: '9000010', email: 'bos.owner@example.com', email_verified: false, given_name: 'Palsu' });
     ok(unverified.status === 200 && unverified.j.profile.gm === false, 'same email but not Google-verified: not GM');
@@ -457,7 +485,7 @@ async function testGM() {
     const andiTop = await demoTopups(base, andi.j.token, 10);
     ok(andiTop.j.profile.title === 'mythic', 'a normal player with the same Rp1.000.000 gets Mythic (GM stays above)');
     // GM shop: houses/permanent already owned, one-off items free
-    ok((await call(base, 'POST', '/api/buy', { itemId: 'villa', currency: 'berlian' }, bos.j.token)).status === 409, 'GM already owns every house');
+    ok((await call(base, 'POST', '/api/buy', { itemId: 'villa', currency: 'koin' }, bos.j.token)).status === 409, 'GM already owns every house');
     const vest = await call(base, 'POST', '/api/buy', { itemId: 'armor' }, bos.j.token);
     ok(vest.status === 200 && vest.j.profile.berlian === 12000, 'GM gets one-off items without spending Berlian');
     // rooms: others see the GM flag; a player can't send gm in their state
@@ -479,6 +507,48 @@ async function testGM() {
     ok(chat && chat.gm === true && chat.g === 'gm', 'GM chat line carries gm:true + GM badge');
     ok(wa.msgs.some((m) => m.t === 'sys' && m.g === 'gm' && /GM Bos/.test(m.text)), 'GM joining is announced to the room with the GM badge');
     wa.close(); wb.close();
+    // GM owns EVERY catalog item (computed from the catalogue, so new items are included automatically)
+    const cat = await import('../game/src/catalog.js');
+    const { COSTUMES } = await import('../game/src/costumes.js');
+    const all = [...cat.HOUSES.map((h) => h.id), ...cat.PREMIUM_ITEMS.map((i) => i.id), ...COSTUMES.map((c) => c.id), ...cat.WEAPON_SKINS.map((x) => x.id)];
+    const gp = (await call(base, 'GET', '/api/me', null, bos.j.token)).j.profile;
+    const owned = new Set([...gp.owns, ...gp.houses, ...gp.permanent, ...gp.costumes, ...gp.skins]);
+    const missing = all.filter((id) => !owned.has(id) || !gp.owns.includes(id));
+    ok(missing.length === 0 && all.length > 60, `GM owns every catalog id (${all.length} ids, missing: ${missing.join(',') || 'none'})`);
+    ok(['santa_neon', 'kembang_api', 'pemburu_harta', 'login_setia', 'starter_neon', 'starter_elite'].every((id) => gp.costumes.includes(id)) && ['car_sabre', 'w_bazooka', 'grenade5', 'rocket5', 'nasi_goreng'].every((id) => gp.permanent.includes(id)) && gp.skins.includes('bazooka_naga'), 'GM: event costumes, cars, Basoka, Granat, rockets, food, skins');
+    ok((await call(base, 'POST', '/api/skin/wear', { weapon: 'sniper', id: 'sniper_emas' }, bos.j.token)).status === 200, 'GM can wear any skin without buying');
+    // maintenance: GM toggle with a warning countdown, then non-GM logins blocked, GM still allowed
+    ok((await call(base, 'POST', '/api/maintenance', { on: true }, andi.j.token)).status === 403, 'maintenance: only GM can start it');
+    const wa2 = await open(base, andi.j.token);
+    await sleep(300);
+    let mt = await call(base, 'POST', '/api/maintenance', { on: true, minutes: 1, message: 'Update event', durationMin: 30 }, bos.j.token);
+    await sleep(1300);
+    ok(mt.status === 200 && mt.j.maintenance.on && !mt.j.maintenance.active && wa2.msgs.some((m) => m.t === 'maint' && !m.kick && m.maintenance.startsAt > Date.now()), 'maintenance with 1 min warning: online players get a countdown, not kicked yet');
+    ok((await call(base, 'GET', '/api/me', null, andi.j.token)).status === 200, 'during the warning players can still play');
+    mt = await call(base, 'POST', '/api/maintenance', { on: true, minutes: 0, message: 'Update event', durationMin: 30 }, bos.j.token);
+    await sleep(1300);
+    ok(wa2.code === 4006 && wa2.msgs.some((m) => m.kick), 'maintenance starts: non-GM online players are saved and disconnected (4006)');
+    const h = await (await fetch(`${base}/api/health`)).json();
+    ok(h.maintenance.active && h.maintenance.message === 'Update event' && h.maintenance.endsAt > Date.now(), 'health shows maintenance message + estimated end');
+    const blocked = await login(base, { sub: '1000001', email: 'andi@example.com', given_name: 'Andi' });
+    ok(blocked.status === 503 && blocked.j.maintenance.active, 'maintenance blocks a non-GM login');
+    ok((await call(base, 'GET', '/api/me', null, andi.j.token)).status === 503, 'maintenance blocks non-GM API calls');
+    const gmIn = await login(base, { sub: '9000009', email: 'bos.owner@example.COM', given_name: 'Bos' });
+    ok(gmIn.status === 200 && gmIn.j.profile.gm, 'GM can still log in during maintenance');
+    const wgm = await open(base, gmIn.j.token);
+    await sleep(300);
+    ok(wgm.msgs.some((m) => m.t === 'welcome'), 'GM can still go online during maintenance');
+    wgm.close();
+    mt = await call(base, 'POST', '/api/maintenance', { on: false }, bos.j.token);
+    ok(mt.j.maintenance.on === false && (await login(base, { sub: '1000001', email: 'andi@example.com', given_name: 'Andi' })).status === 200, 'maintenance off: players can log in again');
+  });
+
+  // env MAINTENANCE=1 (forced on at deploy)
+  await run(18913, { MAINTENANCE: '1', MAINTENANCE_MSG: 'Pasang update 1.2.0', MAINTENANCE_END: '2026-12-05T10:00', GM_EMAILS: 'bos.owner@example.com' }, async (base) => {
+    const h = await (await fetch(`${base}/api/health`)).json();
+    ok(h.maintenance.active && h.maintenance.message === 'Pasang update 1.2.0' && h.maintenance.endsAt === Date.parse('2026-12-05T10:00:00+07:00'), 'env MAINTENANCE=1: on, with message and end time (WIB)');
+    ok((await login(base, { sub: '1000001', email: 'andi@example.com', given_name: 'Andi' })).status === 503, 'env maintenance blocks players');
+    ok((await login(base, { sub: '9000009', email: 'bos.owner@example.com', given_name: 'Bos' })).status === 200, 'env maintenance: GM still gets in');
   });
 
   // 2) no GM env: nobody is GM
@@ -497,7 +567,137 @@ async function testGM() {
   } finally { g.child.kill(); await sleep(300); }
 }
 
+
+// ---- promo top up pertama, bonus top up biasa, events, shop rules (Mode Demo, local)
+async function testEvents() {
+  console.log('--- Promo top up pertama + bonus biasa + events (Mode Demo)');
+  const cat = await import('../game/src/catalog.js');
+  const { WEAPONS, WEAPON_ORDER, power } = await import('../game/src/config.js');
+  const { announce, upcoming, EVENT_CONFIG, wibTime } = await import('./events.js');
+  // catalogue rules
+  ok(cat.regularBonusPct(10000) === 2 && cat.regularBonusPct(50000) === 2 && cat.regularBonusPct(50001) === 3 && cat.regularBonusPct(99999) === 3 && cat.regularBonusPct(100000) === 5 && cat.regularBonusPct(500000) === 5 && cat.regularBonusPct(500001) === 10 && cat.regularBonusPct(1000000) === 10, 'regular bonus tiers: <=50rb 2%, 50.001-99.999 3%, 100rb-500rb 5%, >500rb 10%');
+  ok(!cat.promoTierFor(10000) && cat.promoTierFor(16000).id === 'pemula' && cat.promoTierFor(49999).id === 'pemula' && cat.promoTierFor(50000).id === 'starter' && cat.promoTierFor(75000).id === 'starter' && cat.promoTierFor(100000).id === 'elite' && cat.promoTierFor(1000000).id === 'elite', 'promo tiers by amount (Rp10.000 none)');
+  ok(!cat.TITLES.some((t) => /novice/i.test(t.id + t.name)) && !JSON.stringify(cat.FIRST_TOPUP_PROMO).match(/novice/i), 'no NOVICE title anywhere');
+  ok(cat.findTitle('newbie').plain === true && cat.titleRank('newbie') === -1, 'NEWBIE: plain grey tag, below ELITE');
+  ok(cat.TOPUP_PACKAGES.map((p) => `${p.price}:${p.berlian}`).join() === '10000:100,16000:160,50000:550,75000:850,100000:1200,1000000:13000', 'packs 10rb/16rb/50rb/75rb/100rb/1jt');
+  // shop rules: one table, one currency per item, Koin weapons = Pisau + Pistol only, rockets Berlian
+  const koinWeapons = cat.PREMIUM_ITEMS.filter((i) => i.cat === 'senjata' && i.koin != null).map((i) => i.weapons[0]).sort().join();
+  ok(koinWeapons === 'knife,pistol', `Koin weapons are only Pisau + Pistol (${koinWeapons})`);
+  ok(cat.PREMIUM_ITEMS.every((i) => (i.koin != null) !== (i.berlian != null)), 'every shop item has exactly one price (Koin or Berlian)');
+  ok(cat.findPremium('w_knife').koin === 800 && cat.findPremium('w_pistol').koin === 1500 && cat.findPremium('rocket5').berlian === 50 && cat.findPremium('grenade5').berlian === 40 && cat.findPremium('w_bazooka').berlian === 600, 'draft prices: Pisau 800 Koin, Pistol 1.500 Koin, Granat 40, Basoka 600, Roket 50 Berlian');
+  ok(cat.PREMIUM_ITEMS.filter((i) => i.cat === 'peluru' && i.koin != null).every((i) => !i.ammo.bazooka), 'Koin ammo never includes Basoka rockets');
+  ok(cat.HOUSES.every((h) => h.cash > 0 && h.berlian === undefined) && cat.PREMIUM_ITEMS.filter((i) => i.cat === 'mobil' || i.cat === 'makanan').every((i) => i.koin != null), 'houses, cars and food: Koin only');
+  ok(!cat.findPremium('paket_senjata'), 'Paket Senjata Lengkap removed');
+  ok(cat.WEAPON_SKINS.every((x) => x.berlian >= 50 && x.berlian <= 300) && cat.WEAPON_SKINS.length >= 21, `weapon skins 50-300 Berlian (${cat.WEAPON_SKINS.length})`);
+  const order = ['fists', 'knife', 'pistol', 'uzi', 'ak47', 'shotgun', 'grenade', 'bazooka'];
+  ok(WEAPON_ORDER.join() === 'fists,knife,pistol,uzi,ak47,shotgun,sniper,grenade,bazooka' && order.every((id, i) => i === 0 || power(id) > power(order[i - 1])) && power('sniper') > power('ak47') && power('sniper') < power('grenade') && WEAPONS.sniper.tier === WEAPONS.shotgun.tier && WEAPONS.sniper.scope, `weapons weak -> strong: ${order.map((id) => `${id}=${Math.round(power(id))}`).join(' ')} sniper=${Math.round(power('sniper'))}`);
+  // H-5 announcements
+  const natal = EVENT_CONFIG.season.claims.find((c) => c.id === 'natal');
+  ok(!announce(natal, wibTime('2026-12-14T23:59')).soon && announce(natal, wibTime('2026-12-15T00:00')).soon && !announce(natal, wibTime('2026-12-15T00:00')).active && announce(natal, wibTime('2026-12-20T00:00')).active, 'Natal announced from 15 Dec WIB (H-5), active 20 Dec');
+  ok(upcoming(wibTime('2026-12-16T12:00')).some((u) => u.id === 'natal' && u.startsIn === wibTime('2026-12-20T00:00') - wibTime('2026-12-16T12:00')) && !upcoming(wibTime('2026-12-10T12:00')).some((u) => u.id === 'natal'), 'upcoming list with countdown only inside H-5');
+
+  const s = startServer(18912, { DEV_CLOCK: '1' });
+  const base = 'http://127.0.0.1:18912';
+  try {
+    await waitUp(base);
+    const topup = async (tok, pack) => {
+      const o = await call(base, 'POST', '/api/topup', { packageId: pack }, tok);
+      return call(base, 'POST', '/api/topup/demo-confirm', { orderId: o.j.orderId }, tok);
+    };
+    const guest = async (n) => (await call(base, 'POST', '/api/guest', { name: n })).j.token;
+    // A: Rp10.000 first (no promo), then Rp16.000 gets the promo pemula
+    const a = await guest('A');
+    let r = await topup(a, 'b100');
+    ok(r.j.profile.berlian === 102 && !r.j.profile.promo.claimed && r.j.profile.title === null, 'first top up Rp10.000: no promo (100 + 2% regular = 102)');
+    r = await topup(a, 'b160');
+    ok(r.j.profile.berlian === 270 && r.j.profile.promo.tier === 'pemula' && r.j.profile.title === 'newbie' && r.j.profile.permanent.includes('w_uzi'), 'promo Rp16.000: NEWBIE + UZI + 5% (160+8)');
+    // B: Rp50.000 first -> starter, then later top ups get the regular bonus, not the promo again
+    const b = await guest('B');
+    r = await topup(b, 'b550');
+    ok(r.j.profile.berlian === 578 && r.j.profile.promo.tier === 'starter' && r.j.profile.title === 'newbie' && r.j.profile.permanent.includes('w_ak47') && r.j.profile.costumes.includes('starter_neon') && r.j.profile.costume === 'starter_neon', 'promo Rp50.000: NEWBIE + Starter Neon + AK47 + 5% (550+28)');
+    r = await topup(b, 'b550');
+    ok(r.j.profile.berlian === 578 + 561 && r.j.profile.promo.tier === 'starter', 'second top up Rp50.000: regular +2% (550+11), promo not repeated');
+    r = await topup(b, 'b850');
+    ok(r.j.profile.berlian === 1139 + 876, 'Rp75.000 later: +3% (850+26)');
+    r = await topup(b, 'b1200');
+    ok(r.j.profile.berlian === 2015 + 1260 && r.j.profile.title === 'pro', `Rp100.000 later: +5% (1200+60); total Rp275.000 -> PRO overrides NEWBIE (${r.j.profile.berlian} ${r.j.profile.title} ${r.j.profile.spent})`);
+    // duplicate confirmation of the same order credits once
+    const o = await call(base, 'POST', '/api/topup', { packageId: 'b13000' }, b);
+    await call(base, 'POST', '/api/topup/demo-confirm', { orderId: o.j.orderId }, b);
+    r = await call(base, 'POST', '/api/topup/demo-confirm', { orderId: o.j.orderId }, b);
+    const meB = (await call(base, 'GET', '/api/me', null, b)).j.profile;
+    ok(meB.berlian === 3275 + 14300 && meB.title === 'mythic', 'Rp1.000.000 later: +10% (13000+1300), duplicate confirm credited once, MYTHIC');
+    // C: Rp100.000 first -> elite
+    const c = await guest('C');
+    r = await topup(c, 'b1200');
+    ok(r.j.profile.berlian === 1380 && r.j.profile.promo.tier === 'elite' && r.j.profile.title === 'elite' && r.j.profile.costumes.includes('starter_elite') && r.j.profile.permanent.includes('w_ak47'), 'promo Rp100.000: ELITE + Starter Neon Elite + AK47 + 15% (1200+180)');
+    // D: Rp1.000.000 first -> elite promo, MYTHIC shown
+    const d = await guest('D');
+    r = await topup(d, 'b13000');
+    ok(r.j.profile.berlian === 14950 && r.j.profile.promo.tier === 'elite' && r.j.profile.title === 'mythic', 'first top up Rp1.000.000: elite promo +15% (13000+1950), shows MYTHIC');
+    // E: Rp75.000 first -> starter
+    const e = await guest('E');
+    r = await topup(e, 'b850');
+    ok(r.j.profile.berlian === 893 && r.j.profile.promo.tier === 'starter', 'promo Rp75.000 counts as the Rp50.000 tier (850+43)');
+    // costumes: buy + wear, event-only refused
+    r = await call(base, 'POST', '/api/costume/buy', { id: 'neon_ronin' }, e);
+    ok(r.status === 200 && r.j.profile.berlian === 643 && r.j.profile.costumes.includes('neon_ronin'), 'buy costume Neon Ronin 250 Berlian');
+    r = await call(base, 'POST', '/api/costume/buy', { id: 'santa_neon' }, e);
+    ok(r.status !== 200, 'event costume Santa Neon is not for sale');
+    r = await call(base, 'POST', '/api/costume/wear', { id: 'santa_neon' }, e);
+    ok(r.status === 403, 'cannot wear a costume you do not own');
+    r = await call(base, 'POST', '/api/costume/wear', { id: 'neon_ronin' }, e);
+    ok(r.status === 200 && r.j.profile.costume === 'neon_ronin', 'wear Neon Ronin');
+    // login 7 days: one claim per WIB day
+    await call(base, 'POST', '/api/dev/clock', { at: '2026-12-05T08:00:00+07:00' });
+    r = await call(base, 'POST', '/api/events/login', {}, a);
+    ok(r.status === 200 && r.j.day === 1 && r.j.grant.cash === 500, 'login day 1: 500 Koin');
+    r = await call(base, 'POST', '/api/events/login', {}, a);
+    ok(r.status === 409, 'second claim the same day refused');
+    await call(base, 'POST', '/api/dev/clock', { at: '2026-12-06T08:00:00+07:00' });
+    r = await call(base, 'POST', '/api/events/login', {}, a);
+    ok(r.status === 200 && r.j.day === 2 && r.j.grant.berlian === 5, 'next WIB day: day 2 (5 Berlian)');
+    for (const day of ['07', '08', '09', '10', '11']) { await call(base, 'POST', '/api/dev/clock', { at: `2026-12-${day}T08:00:00+07:00` }); r = await call(base, 'POST', '/api/events/login', {}, a); }
+    ok(r.j.day === 7 && r.j.profile.costumes.includes('login_setia'), 'day 7: Login Setia costume');
+    await call(base, 'POST', '/api/dev/clock', { at: '2026-12-13T08:00:00+07:00' });
+    r = await call(base, 'POST', '/api/events/login', {}, a);
+    ok(r.j.day === 1, 'missed a day: streak starts again at day 1');
+    // season + H-5 in the panel
+    let ev = (await call(base, 'GET', '/api/events', null, a)).j.events;
+    ok(!ev.season.claims.some((x) => x.id === 'natal') && !ev.season.decor, '13 Dec: Natal not announced yet, no decor');
+    await call(base, 'POST', '/api/dev/clock', { at: '2026-12-16T10:00:00+07:00' });
+    ev = (await call(base, 'GET', '/api/events', null, a)).j.events;
+    ok(ev.season.claims.some((x) => x.id === 'natal' && x.soon && !x.active) && ev.upcoming.some((u) => u.id === 'season'), '16 Dec: Natal & Tahun Baru "Segera hadir" (H-5)');
+    ok((await call(base, 'POST', '/api/events/season', { id: 'natal' }, a)).status === 409, 'Natal costume not claimable before 20 Dec');
+    await call(base, 'POST', '/api/dev/clock', { at: '2026-12-24T20:00:00+07:00' });
+    ev = (await call(base, 'GET', '/api/events', null, a)).j.events;
+    r = await call(base, 'POST', '/api/events/season', { id: 'natal' }, a);
+    ok(ev.season.decor && r.status === 200 && r.j.profile.costumes.includes('santa_neon'), '24 Dec: decor on, Santa Neon claimed');
+    ok((await call(base, 'POST', '/api/events/season', { id: 'natal' }, a)).status === 409, 'Santa Neon only once');
+    ok(!ev.topupBonus.enabled, 'Event Bonus Top Up disabled by default');
+    // GM-only: a normal player can't use GM commands or maintenance
+    ok((await call(base, 'POST', '/api/maintenance', { on: true }, a)).status === 403, 'maintenance toggle is GM only');
+    const ws = await new Promise((res) => {
+      const w = new WebSocket(`${base.replace('http', 'ws')}/ws`);
+      w.msgs = [];
+      w.on('message', (x) => w.msgs.push(JSON.parse(x)));
+      w.on('open', () => { w.send(JSON.stringify({ t: 'hello', token: a })); res(w); });
+    });
+    await sleep(300);
+    ws.send(JSON.stringify({ t: 'gm', op: 'gift', to: 'room', kind: 'berlian', amount: 999 }));
+    ws.send(JSON.stringify({ t: 'gm', op: 'announce', text: 'palsu' }));
+    await sleep(400);
+    const res = ws.msgs.filter((m) => m.t === 'gmres');
+    ok(res.length === 2 && res.every((m) => m.error === 'khusus GM') && !ws.msgs.some((m) => m.t === 'announce'), 'GM commands from a normal player are refused');
+    ws.close();
+    // shop items can't be bought with a forged currency/price
+    r = await call(base, 'POST', '/api/buy', { itemId: 'senjata_uzi' }, e);
+    ok(r.status === 400 || r.status === 403, 'old gift ids are not for sale');
+  } finally { s.child.kill(); await sleep(300); }
+}
+
 try {
+  await testEvents();
   await testGM();
   await testTitles();
   await testGoogle();

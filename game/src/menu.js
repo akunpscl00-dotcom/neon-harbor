@@ -1,6 +1,8 @@
 // Menus: the title screen, the pause menu (map, story, stats, settings, controls, save/load) and the Lockbox Arms shop.
-import { SHOP_ITEMS, WEAPONS } from './config.js';
-import { HOUSES, PREMIUM_ITEMS, TOPUP_PACKAGES, TITLES, findHouse, findPremium, findTitle, nextTitle, rupiah } from './catalog.js';
+import { WEAPONS, VEHICLES } from './config.js';
+import { HOUSES, PREMIUM_ITEMS, TOPUP_PACKAGES, TITLES, WEAPON_SKINS, FIRST_TOPUP_PROMO, findHouse, findTitle, nextTitle, rupiah, itemCurrency, itemPrice, regularBonusPct } from './catalog.js';
+import { COSTUMES, SHOP_COSTUMES, findCostume } from './costumes.js';
+import { BULLETIN, BULLETIN_VERSION } from './bulletin.js';
 import { titleBadge } from './hud.js';
 import { hasSave, readSave, writeSettings } from './save.js';
 import { drawFullMap } from './minimap.js';
@@ -8,6 +10,16 @@ import { play, volume, setVolumes } from './audio.js';
 import { STORY } from './missions.js';
 
 const $ = (id) => document.getElementById(id);
+/** "500 Koin + 5 Berlian" for an event reward. */
+const rewardText = (r) => [r.cash && `${r.cash.toLocaleString('id-ID')} Koin`, r.berlian && `${r.berlian} Berlian`, r.ammoAll && `${r.ammoAll} peluru`, r.armor && 'rompi', r.costume && `kostum ${findCostume(r.costume)?.name || ''}`].filter(Boolean).join(' + ');
+/** "3 hari 4 jam" / "2 jam 5 menit" from milliseconds. */
+export const countdown = (ms) => {
+  const m = Math.max(0, Math.floor(ms / 60000));
+  const d = Math.floor(m / 1440); const h = Math.floor((m % 1440) / 60); const mm = m % 60;
+  return d ? `${d} hari ${h} jam` : h ? `${h} jam ${mm} menit` : `${mm} menit`;
+};
+const whenWIB = (ms) => { const d = new Date(ms + 7 * 3600_000).toISOString(); return `${d.slice(8, 10)}/${d.slice(5, 7)} ${d.slice(11, 16)} WIB`; };
+const wibClock = (ms) => new Date(ms + 7 * 3600_000).toISOString().slice(11, 16) + ' WIB';
 
 const CONTROLS = [
   ['W A S D', 'Walk / drive'],
@@ -20,9 +32,10 @@ const CONTROLS = [
   ['E', 'Use (shop, safehouse, respray, salvage)'],
   ['R', 'Reload / change radio station'],
   ['H', 'Horn'],
-  ['1-4, wheel', 'Choose weapon'],
+  ['1-9, wheel', 'Pilih senjata (Pukulan, Pisau, Pistol, Uzi, AK47, Shotgun, Sniper, Granat, Basoka)'],
   ['Esc / P', 'Pause menu, map and save'],
-  ['B', 'Toko: senjata, item premium, rumah, Top Up Berlian'],
+  ['B', 'Toko: Koin, Berlian, Makanan, Rumah & Mobil, Top Up'],
+  ['J', 'Panel Event (login 7 hari, Berburu, Natal & Tahun Baru, GM)'],
   ['T / Enter', 'Chat (saat Main Online)'],
   ['Touch', 'Left thumb: stick to walk / drive. Right thumb: drag to look. Buttons: Pukul/Tembak, Bidik, Lompat (Rem Tangan), Masuk Mobil / Keluar, Lari, Pakai, Senjata, Isi Peluru / Radio, Klakson. II = pause'],
 ];
@@ -44,6 +57,8 @@ export class Menu {
       [this.onlineLabel(), () => this.goOnline(), false],
       ...(this.game.online && this.game.online.loginMode === 'google' && this.game.online.loggedIn
         ? [[`Keluar akun (${this.game.online.profile.name})`, () => this.logout(), false]] : []),
+      ['Info Pembaruan', () => this.openBulletin(), false],
+      ['Syarat & Kebijakan', () => window.open('legal/syarat.html', '_blank', 'noopener'), false],
       ['Controls', () => this.openInfo('controls'), false],
       ['Credits', () => this.openInfo('credits'), false],
     ];
@@ -61,6 +76,43 @@ export class Menu {
     this.titleIndex = hasSave() ? 0 : 1;
     this.markTitle();
     this.accountLine();
+    this.maintLine();
+  }
+
+  /** A strip on the title screen while the server is in maintenance (offline play stays open). */
+  maintLine() {
+    let el = $('title-maint');
+    const m = this.game.online && this.game.online.maintenance;
+    if (!m || !m.on) { if (el) el.remove(); return; }
+    if (!el) { el = document.createElement('div'); el.id = 'title-maint'; $('title-menu').before(el); }
+    el.className = 'maint-strip';
+    el.textContent = m.active ? `Server sedang maintenance${m.endsAt ? ` · perkiraan selesai ${whenWIB(m.endsAt)}` : ''}. Main offline tetap bisa.` : `Maintenance mulai ${whenWIB(m.startsAt)}: ${m.message || ''}`;
+  }
+
+  /** Full "Sedang Maintenance" screen: message, estimated finish, and a way back to offline play. */
+  showMaintenance() {
+    const m = (this.game.online && this.game.online.maintenance) || {};
+    let box = $('maint-screen');
+    if (box) box.remove();
+    box = document.createElement('div');
+    box.id = 'maint-screen';
+    box.className = 'overlay maint';
+    box.innerHTML = `<div class="panel"><div class="maint-icon"></div><h2>Sedang Maintenance</h2><p class="maint-msg"></p><p class="maint-eta"></p><p class="note">Progres dan Berlian kamu aman tersimpan di server. Sambil nunggu, kamu tetap bisa main offline.</p><button id="maint-offline">Main Offline</button> <button id="maint-retry">Coba lagi</button></div>`;
+    document.body.appendChild(box);
+    box.querySelector('.maint-msg').textContent = m.message || 'Server lagi diperbarui.';
+    box.querySelector('.maint-eta').textContent = m.endsAt ? `Perkiraan selesai: ${whenWIB(m.endsAt)}` : 'Perkiraan selesai: secepatnya';
+    box.querySelector('#maint-offline').onclick = () => { box.remove(); this.showTitle(); };
+    box.querySelector('#maint-retry').onclick = async () => { box.remove(); await this.game.online.probe(); this.goOnline(); };
+  }
+
+  /** After a login: show the patch bulletin once per new version. */
+  bulletinOnce() {
+    let seen = null;
+    try { seen = localStorage.getItem('nh_bulletin_seen'); } catch { /* */ }
+    if (seen === BULLETIN_VERSION) return false;
+    try { localStorage.setItem('nh_bulletin_seen', BULLETIN_VERSION); } catch { /* */ }
+    this.openBulletin();
+    return true;
   }
 
   /** Line under the title menu: who is logged in, with their gelar. */
@@ -101,8 +153,15 @@ export class Menu {
       this.showTitle();
       return;
     }
+    // maintenance: only the GM gets through (the server checks too)
+    if (on.maintenance && on.maintenance.active && !on.gm) {
+      if (on.loginMode === 'google' && !on.loggedIn) { this.showLogin(() => this.goOnline()); return; }
+      this.showMaintenance();
+      return;
+    }
     if (on.loginMode === 'google') {
       if (!on.loggedIn) { this.showLogin(() => this.goOnline()); return; }
+      this.bulletinOnce();
       on.wantOnline = true;
       on.connect();
       if (hasSave()) g.continueGame(); else g.newGame();
@@ -116,7 +175,9 @@ export class Menu {
       await on.login(name);
       on.wantOnline = true;
       on.connect();
+      this.bulletinOnce();
     } catch (e) {
+      if (e.maintenance && e.maintenance.active) { this.showMaintenance(); return; }
       window.alert(`Gagal online: ${e.message}`);
       return;
     }
@@ -169,7 +230,7 @@ export class Menu {
             if (j.linked) this.game.hud.feed('Progres akun tamu sudah pindah ke akun Google');
             this.showTitle();
             if (after) after();
-          } catch (e) { play('fail'); msg(e.message); }
+          } catch (e) { play('fail'); if (e.maintenance && e.maintenance.active) { close(); this.showMaintenance(); } else msg(e.message); }
         },
       });
       const slot = $('login-google');
@@ -317,15 +378,18 @@ export class Menu {
     writeSettings({ master: volume.master, music: volume.music, sfx: volume.sfx, sensitivity: this.game.rig.sensitivity });
   }
 
-  // ---- shop: weapons ($), premium items (Berlian), houses ($ or Berlian), top up (Rupiah -> Berlian) ----
-  openShop(tab = 'senjata', houseId = null) {
+  // ---- TOKO (4 Des 2026): two currencies. Koin = in-game money (earned by playing), Berlian = premium (top up).
+  // Tabs: Koin | Berlian | Makanan | Rumah & Mobil | Top Up | Event. Every price comes from catalog.js; the
+  // online server checks every purchase. Offline, Koin things still work from the local save.
+  openShop(tab = 'koin', houseId = null) {
     const g = this.game;
-    this.shopTab = tab;
+    this.shopTab = tab === 'senjata' ? 'koin' : tab === 'premium' ? 'berlian' : tab;
     this.focusHouse = houseId;
     this.shopMsg = '';
     g.setMode('shop');
     $('shop').classList.remove('hidden');
     this.renderShop();
+    if (this.shopTab === 'event' && g.online.loggedIn) g.online.events().then(() => this.refreshOpenPanels()).catch(() => {});
   }
 
   openHouse(id) {
@@ -333,11 +397,12 @@ export class Menu {
   }
 
   refreshOpenPanels() {
-    if (!$('shop').classList.contains('hidden')) this.renderShop();
+    if (!$('shop').classList.contains('hidden') && !this.paying) this.renderShop();
   }
 
   say(msg) {
     this.shopMsg = msg;
+    this.paying = false;
     this.renderShop();
   }
 
@@ -345,20 +410,22 @@ export class Menu {
     const g = this.game;
     const on = g.online;
     const body = $('shop-body');
-    $('shop-title').textContent = { senjata: 'Lockbox Arms', premium: 'Toko Premium', rumah: 'Halcyon Properti', topup: 'Top Up Berlian' }[this.shopTab];
+    $('shop-title').textContent = { koin: 'Toko Koin', berlian: 'Toko Berlian', makanan: 'Warung Makan', rumah: 'Rumah & Mobil', topup: 'Top Up Berlian', event: 'Event' }[this.shopTab];
     body.innerHTML = '';
     const tabs = document.createElement('div');
     tabs.className = 'shop-tabs';
-    for (const [id, label] of [['senjata', 'Senjata'], ['premium', 'Premium'], ['rumah', 'Rumah'], ['topup', 'Top Up']]) {
+    for (const [id, label] of [['koin', 'Koin'], ['berlian', 'Berlian'], ['makanan', 'Makanan'], ['rumah', 'Rumah & Mobil'], ['topup', 'Top Up'], ['event', 'Event']]) {
       const b = document.createElement('button');
       b.textContent = label;
       b.classList.toggle('sel', id === this.shopTab);
-      b.addEventListener('click', () => { play('click'); this.shopTab = id; this.shopMsg = ''; this.renderShop(); });
+      b.addEventListener('click', () => { play('click'); this.openShop(id); });
       tabs.appendChild(b);
     }
     body.appendChild(tabs);
+    // both balances are always on top
     const wallet = document.createElement('p');
-    wallet.innerHTML = `Uang: <b>$${g.money.toLocaleString('en-US')}</b> &nbsp; Berlian: <b class="gem">&#9670; ${on.berlian.toLocaleString('id-ID')}</b>`;
+    wallet.className = 'wallet';
+    wallet.innerHTML = `<span class="koin">&#9679; ${Math.floor(g.money).toLocaleString('id-ID')} Koin</span> &nbsp; <span class="gem">&#9670; ${on.berlian.toLocaleString('id-ID')} Berlian</span>`;
     body.appendChild(wallet);
     if (this.shopMsg) {
       const m = document.createElement('p');
@@ -366,7 +433,7 @@ export class Menu {
       m.textContent = this.shopMsg;
       body.appendChild(m);
     }
-    ({ senjata: () => this.shopWeapons(body), premium: () => this.shopPremium(body), rumah: () => this.shopHouses(body), topup: () => this.shopTopup(body) })[this.shopTab]();
+    ({ koin: () => this.shopKoin(body), berlian: () => this.shopBerlian(body), makanan: () => this.shopFood(body), rumah: () => this.shopHouses(body), topup: () => this.shopTopup(body), event: () => this.shopEvent(body) })[this.shopTab]();
     const close = document.createElement('button');
     close.textContent = 'Keluar (Esc)';
     close.style.marginTop = '10px';
@@ -374,11 +441,11 @@ export class Menu {
     body.appendChild(close);
   }
 
-  row(body, title, sub, buttons) {
+  row(body, title, sub, buttons, swatch = null) {
     const row = document.createElement('div');
     row.className = 'row';
     const t = document.createElement('span');
-    t.innerHTML = `${title}${sub ? `<small>${sub}</small>` : ''}`;
+    t.innerHTML = `${swatch ? `<i class="swatch" style="background:${swatch}"></i>` : ''}${title}${sub ? `<small>${sub}</small>` : ''}`;
     const btns = document.createElement('span');
     btns.className = 'btns';
     for (const [label, disabled, fn] of buttons) {
@@ -390,6 +457,13 @@ export class Menu {
     }
     row.append(t, btns);
     body.appendChild(row);
+  }
+
+  head(body, text) {
+    const h = document.createElement('h3');
+    h.className = 'shop-head';
+    h.textContent = text;
+    body.appendChild(h);
   }
 
   needOnline(body) {
@@ -404,43 +478,93 @@ export class Menu {
     return true;
   }
 
-  shopWeapons(body) {
-    const g = this.game;
-    const p = g.player;
-    for (const item of SHOP_ITEMS) {
-      const owned = item.weapon && p.owned.has(item.weapon);
-      const needs = item.ammoFor && !p.owned.has(item.ammoFor);
-      this.row(body, `${item.label}${owned ? ' (punya)' : ''}`, '', [[`$${item.price}`, owned || needs || g.money < item.price || (item.armor && p.armor >= 100), () => {
-        if (g.money < item.price) return;
-        g.addMoney(-item.price);
-        if (item.weapon) p.giveWeapon(item.weapon, item.ammo);
-        if (item.ammoFor) p.ammo[item.ammoFor] += item.ammo;
-        if (item.armor) p.armor = 100;
-        play('cash');
-        g.online.syncCash();
-        this.renderShop();
-      }]]);
-    }
+  priceLabel(item) {
+    return itemCurrency(item) === 'koin' ? `&#9679; ${itemPrice(item).toLocaleString('id-ID')} Koin` : `&#9670; ${itemPrice(item).toLocaleString('id-ID')}`;
   }
 
-  shopPremium(body) {
+  /** Is this shop item already owned (permanent weapons/cars), or can't it be bought yet? */
+  itemState(item) {
+    const g = this.game;
+    const p = g.player;
+    const on = g.online;
+    const prof = on.profile;
+    const owned = item.permanent && ((prof && prof.permanent.includes(item.id)) || (item.weapons && item.weapons.every((w) => p.owned.has(w))) || (item.car && g.cars.has(item.car)));
+    const needs = item.needs && !p.owned.has(item.needs) ? WEAPONS[item.needs].name : null;
+    return { owned, needs };
+  }
+
+  /** Buy one shop item. Online: the server checks and charges; offline: Koin items from the local save. */
+  async buyItem(item, b) {
+    const g = this.game;
+    const on = g.online;
+    const p = g.player;
+    if (b) b.disabled = true;
+    const koin = itemCurrency(item) === 'koin';
+    if (item.heal && p.body.health >= 100) { this.say('Darahmu masih penuh'); return; }
+    try {
+      if (on.available && on.profile) {
+        await on.buy(item.id, koin ? 'koin' : 'berlian');
+        if (koin && !on.gm) g.addMoney(-itemPrice(item));
+      } else {
+        if (!koin) { this.say('Barang Berlian butuh Main Online'); return; }
+        if (g.money < itemPrice(item)) { play('fail'); this.say('Koin kurang'); return; }
+        g.addMoney(-itemPrice(item));
+      }
+    } catch (e) { play('fail'); this.say(e.message); return; }
+    g.applyItem(item);
+    if (item.car) { g.cars.add(item.car); g.saveGame(true); }
+    play('cash');
+    if (on.loggedIn) on.syncCash();
+    this.say(item.heal ? `${item.name} dimakan, darah +${item.heal}` : `${item.name} berhasil dibeli`);
+  }
+
+  itemRow(body, item) {
+    const g = this.game;
+    const { owned, needs } = this.itemState(item);
+    const koin = itemCurrency(item) === 'koin';
+    const broke = koin ? g.money < itemPrice(item) : g.online.berlian < itemPrice(item);
+    const w = item.weapons && WEAPONS[item.weapons[0]];
+    const sub = [item.desc, w && !item.ammo?.grenade ? `kelas ${w.tier}/8` : '', needs ? `butuh ${needs}` : ''].filter(Boolean).join(' · ');
+    this.row(body, `${item.name}${owned ? ' (punya)' : ''}`, sub, [[this.priceLabel(item), owned || needs || broke || (item.armor && g.player.armor >= 100), (b) => this.buyItem(item, b)]]);
+  }
+
+  shopKoin(body) {
+    this.head(body, 'Senjata (Koin)');
+    for (const item of PREMIUM_ITEMS.filter((i) => i.cat === 'senjata' && itemCurrency(i) === 'koin')) this.itemRow(body, item);
+    this.head(body, 'Peluru (Koin)');
+    for (const item of PREMIUM_ITEMS.filter((i) => i.cat === 'peluru' && itemCurrency(i) === 'koin')) this.itemRow(body, item);
+    this.head(body, 'Lain-lain');
+    for (const item of PREMIUM_ITEMS.filter((i) => i.cat === 'lain' && itemCurrency(i) === 'koin')) this.itemRow(body, item);
+    const p = document.createElement('p');
+    p.className = 'note';
+    p.textContent = 'Koin didapat dari main (misi, sewa rumah, event). Senjata lain, skin, kostum dan roket Basoka ada di tab Berlian.';
+    body.appendChild(p);
+  }
+
+  shopBerlian(body) {
     const g = this.game;
     const on = g.online;
     if (this.needOnline(body)) return;
-    for (const item of PREMIUM_ITEMS) {
-      const owned = item.permanent && on.profile.permanent.includes(item.id);
-      this.row(body, `${item.name}${owned ? ' (punya)' : ''}`, item.desc, [[`&#9670; ${item.berlian}`, owned || on.berlian < item.berlian, async (b) => {
-        b.disabled = true;
-        try {
-          const j = await on.buy(item.id, 'berlian');
-          g.applyItem(findPremium(j.grant.item));
-          play('cash');
-          await on.syncCash();
-          this.say(`${item.name} berhasil dibeli`);
-        } catch (e) { play('fail'); this.say(e.message); }
-      }]]);
+    const sub = this.berlianSub || 'senjata';
+    const tabs = document.createElement('div');
+    tabs.className = 'shop-tabs sub';
+    for (const [id, label] of [['senjata', 'Senjata'], ['skin', 'Skin Senjata'], ['kostum', 'Kostum'], ['roket', 'Peluru Basoka']]) {
+      const b = document.createElement('button');
+      b.textContent = label;
+      b.classList.toggle('sel', id === sub);
+      b.addEventListener('click', () => { play('click'); this.berlianSub = id; this.shopMsg = ''; this.renderShop(); });
+      tabs.appendChild(b);
     }
-    if (on.berlian < 20) {
+    body.appendChild(tabs);
+    if (sub === 'senjata') {
+      for (const item of PREMIUM_ITEMS.filter((i) => i.cat === 'senjata' && itemCurrency(i) === 'berlian')) this.itemRow(body, item);
+      this.head(body, 'Tukar');
+      for (const item of PREMIUM_ITEMS.filter((i) => i.cat === 'lain' && itemCurrency(i) === 'berlian')) this.itemRow(body, item);
+    } else if (sub === 'roket') {
+      for (const item of PREMIUM_ITEMS.filter((i) => i.cat === 'peluru' && itemCurrency(i) === 'berlian')) this.itemRow(body, item);
+    } else if (sub === 'skin') this.shopSkins(body);
+    else this.shopCostumes(body);
+    if (on.berlian < 50) {
       const p = document.createElement('p');
       p.className = 'note';
       p.textContent = 'Berlian kurang? Buka tab Top Up.';
@@ -448,46 +572,183 @@ export class Menu {
     }
   }
 
+  shopSkins(body) {
+    const g = this.game;
+    const on = g.online;
+    const prof = on.profile;
+    const mine = new Set(prof.skins || []);
+    const wearing = prof.skinOn || {};
+    let weapon = null;
+    for (const sk of WEAPON_SKINS) {
+      if (sk.weapon !== weapon) { weapon = sk.weapon; this.head(body, `${WEAPONS[weapon].name}${g.player.owned.has(weapon) ? '' : ' (belum punya senjatanya)'}`); }
+      const has = mine.has(sk.id);
+      const on1 = wearing[sk.weapon] === sk.id;
+      const btn = has
+        ? [on1 ? 'Dipakai' : 'Pakai', on1, async () => { try { await on.wearSkin(sk.weapon, sk.id); this.say(`Skin ${sk.name} dipakai di ${WEAPONS[sk.weapon].name}`); } catch (e) { this.say(e.message); } }]
+        : [`&#9670; ${sk.berlian}`, on.berlian < sk.berlian, async (b) => { b.disabled = true; try { await on.buySkin(sk.id); play('cash'); this.say(`Skin ${WEAPONS[sk.weapon].name} ${sk.name} dibeli & dipakai`); } catch (e) { play('fail'); this.say(e.message); } }];
+      this.row(body, `${WEAPONS[sk.weapon].name} ${sk.name}`, sk.glow ? 'menyala, kelihatan pemain lain' : 'kelihatan pemain lain', [btn], sk.glow ? `linear-gradient(90deg, ${sk.color} 60%, ${sk.glow})` : sk.camo ? `repeating-linear-gradient(45deg, ${sk.color} 0 5px, ${sk.camo} 5px 10px)` : sk.color);
+    }
+  }
+
+  shopCostumes(body) {
+    const g = this.game;
+    const on = g.online;
+    const prof = on.profile;
+    const mine = new Set(prof.costumes || []);
+    const wear = async (id) => { try { await on.wearCostume(id); this.say(id ? `Kostum ${findCostume(id).name} dipakai` : 'Kostum dilepas'); } catch (e) { this.say(e.message); } };
+    if (prof.costume) this.row(body, `Dipakai: ${findCostume(prof.costume)?.name || '-'}`, '', [['Lepas', false, () => wear(null)]]);
+    for (const c of SHOP_COSTUMES) {
+      const has = mine.has(c.id);
+      const btn = has ? [prof.costume === c.id ? 'Dipakai' : 'Pakai', prof.costume === c.id, () => wear(c.id)]
+        : [`&#9670; ${c.berlian}`, on.berlian < c.berlian, async (b) => { b.disabled = true; try { await on.buyCostume(c.id); play('cash'); this.say(`Kostum ${c.name} dibeli`); } catch (e) { play('fail'); this.say(e.message); } }];
+      this.row(body, c.name, c.desc, [btn], c.look.glow || c.look.shirt);
+    }
+    this.head(body, 'Kostum event (tidak dijual)');
+    for (const c of COSTUMES.filter((x) => x.berlian === null)) {
+      const has = mine.has(c.id);
+      this.row(body, `${c.name}${has ? '' : ' (terkunci)'}`, c.from || c.desc, has ? [[prof.costume === c.id ? 'Dipakai' : 'Pakai', prof.costume === c.id, () => wear(c.id)]] : [], c.look.glow || c.look.shirt);
+    }
+    const p = document.createElement('p');
+    p.className = 'note';
+    p.textContent = 'Kostum permanen dan kelihatan pemain lain saat Main Online.';
+    body.appendChild(p);
+  }
+
+  shopFood(body) {
+    this.head(body, 'Makanan (Koin) · nambah darah');
+    for (const item of PREMIUM_ITEMS.filter((i) => i.cat === 'makanan')) this.itemRow(body, item);
+    const p = document.createElement('p');
+    p.className = 'note';
+    p.textContent = `Darahmu sekarang ${Math.round(this.game.player.body.health)}/100.`;
+    body.appendChild(p);
+  }
+
   shopHouses(body) {
     const g = this.game;
     const on = g.online;
+    this.head(body, 'Rumah (Koin)');
     const list = this.focusHouse ? [findHouse(this.focusHouse), ...HOUSES.filter((h) => h.id !== this.focusHouse)] : HOUSES;
     for (const h of list) {
       const owned = g.houses.has(h.id);
-      const sub = owned ? `Punyamu · sewa +$${h.rent}/menit · tempat simpan & bangun lagi` : `Sewa +$${h.rent}/menit kalau sudah dibeli`;
+      const sub = owned ? `Punyamu · sewa +${h.rent} Koin/menit · tempat simpan & bangun lagi` : `Sewa +${h.rent} Koin/menit kalau sudah dibeli`;
       if (owned) {
         const here = this.focusHouse === h.id;
         this.row(body, `${h.name}`, sub, here ? [['Simpan game', false, () => { g.saveGame(); this.say(`Game disimpan di ${h.name}`); }]] : []);
         continue;
       }
       const canOnline = on.available && on.profile;
-      const buy = async (currency, b) => {
+      const buy = async (b) => {
         b.disabled = true;
-        if (currency === 'cash' && !canOnline) {
-          // offline: houses bought with cash live in the local save
-          if (g.money < h.cash) { play('fail'); this.say('Uang kurang'); return; }
-          g.addMoney(-h.cash);
-        } else {
-          try {
-            await on.buy(h.id, currency);
-            if (currency === 'cash') g.addMoney(-h.cash);
-          } catch (e) { play('fail'); this.say(e.message); return; }
+        if (g.money < h.cash) { play('fail'); this.say('Koin kurang'); return; }
+        if (canOnline) {
+          try { await on.buy(h.id, 'koin'); } catch (e) { play('fail'); this.say(e.message); return; }
         }
+        g.addMoney(-h.cash);
         g.houses.add(h.id);
         g.places.refreshHouses();
         play('cash');
         g.saveGame();
         this.say(`Selamat, ${h.name} sekarang punyamu!`);
       };
-      this.row(body, h.name, sub, [
-        [`$${h.cash.toLocaleString('en-US')}`, g.money < h.cash, (b) => buy('cash', b)],
-        [`&#9670; ${h.berlian}`, !canOnline || on.berlian < h.berlian, (b) => buy('berlian', b)],
-      ]);
+      this.row(body, h.name, sub, [[`&#9679; ${h.cash.toLocaleString('id-ID')} Koin`, g.money < h.cash, (b) => buy(b)]]);
+    }
+    this.head(body, 'Mobil (Koin) · punya selamanya, panggil dari sini');
+    for (const item of PREMIUM_ITEMS.filter((i) => i.cat === 'mobil')) {
+      const has = g.cars.has(item.car) || (on.profile && on.profile.permanent.includes(item.id));
+      if (has) {
+        this.row(body, `${item.name} (punya)`, `${item.desc} · top speed ${VEHICLES[item.car].maxSpeed}`, [['Panggil', !!g.player.vehicle, () => { g.callCar(item.car); this.closeShop(); }]]);
+      } else this.row(body, item.name, `${item.desc} · top speed ${VEHICLES[item.car].maxSpeed}`, [[this.priceLabel(item), g.money < itemPrice(item), (b) => this.buyItem(item, b)]]);
     }
     const p = document.createElement('p');
     p.className = 'note';
-    p.textContent = 'Rumah ditandai cincin emas di peta kota. Kalau pingsan atau ditangkap, kamu bangun di rumah terdekat.';
+    p.textContent = 'Rumah ditandai cincin emas di peta kota. Mobilmu muncul di sebelahmu (tanda hijau di peta).';
     body.appendChild(p);
+  }
+
+  // ---- Event panel (data from the server's /api/events; the server decides every reward)
+  shopEvent(body) {
+    const g = this.game;
+    const on = g.online;
+    if (this.needOnline(body)) return;
+    const ev = on.eventState;
+    if (!ev) { const p = document.createElement('p'); p.textContent = 'Memuat event...'; body.appendChild(p); return; }
+    const L = ev.login;
+    this.head(body, 'Kumpul Login 7 Hari');
+    const days = document.createElement('div');
+    days.className = 'login-days';
+    L.rewards.forEach((r, i) => {
+      const d = document.createElement('div');
+      const n = i + 1;
+      const done = n <= L.streak;
+      d.className = `day${done ? ' done' : ''}${!L.claimedToday && n === L.nextDay ? ' next' : ''}`;
+      d.innerHTML = `<b>Hari ${n}</b><small>${rewardText(r)}</small>`;
+      days.appendChild(d);
+    });
+    body.appendChild(days);
+    this.row(body, L.claimedToday ? 'Hadiah hari ini sudah diambil' : `Ambil hadiah hari ${L.nextDay}`, 'Login tiap hari (WIB). Bolong sehari = mulai lagi dari hari 1. Hari 7: kostum Login Setia.', [[L.claimedToday ? 'Besok lagi' : 'Ambil', L.claimedToday, async (b) => { b.disabled = true; try { await on.claimLogin(); play('cash'); this.say('Hadiah login diambil'); } catch (e) { this.say(e.message); } }]]);
+
+    this.head(body, 'Berburu Harta & Bos');
+    const h = ev.hunt;
+    const act = on.hunt || h.active;
+    if (act) this.row(body, 'BERBURU SEDANG JALAN', `${act.chests.filter((c) => !c.takenBy).length} peti tersisa · ${act.boss.name} darah ${act.boss.hp} ${act.boss.killedBy ? `(dikalahkan ${act.boss.killedBy})` : ''} · tanda emas di peta`, []);
+    else this.row(body, 'Jadwal Berburu', `Tiap hari jam ${h.hoursWIB.map((x) => `${String(x).padStart(2, '0')}.00`).join(', ')} WIB, ${h.durationMin} menit${h.nextAt ? ` · berikutnya ${wibClock(h.nextAt)}` : ''}. Hadiah bos: kostum Pemburu Harta.`, []);
+
+    this.head(body, 'Event Musiman');
+    for (const c of ev.season.claims) {
+      const got = ev.season.claimed.includes(c.id);
+      const soon = c.soon;
+      const sub = `${findCostume(c.costume)?.name || ''} · ${c.active ? 'AKTIF sampai' : soon ? `SEGERA HADIR · mulai ${countdown(c.startsIn)} lagi ·` : 'mulai'} ${c.active ? c.to.replace('T', ' ') : c.from.replace('T', ' ')} WIB`;
+      this.row(body, `${c.name}${soon ? ' (Segera hadir)' : ''}`, sub, c.active ? [[got ? 'Sudah diambil' : 'Ambil kostum', got, async (b) => { b.disabled = true; try { await on.claimSeason(c.id); play('cash'); this.say(`${c.name} diambil`); } catch (e) { this.say(e.message); } }]] : []);
+    }
+    for (const u of ev.upcoming || []) if (!ev.season.claims.some((c) => c.id === u.id)) this.row(body, `${u.name} (Segera hadir)`, `mulai ${countdown(u.startsIn)} lagi · ${u.from.replace('T', ' ')} WIB`, []);
+    const tb = ev.topupBonus;
+    this.head(body, 'Bonus Top Up');
+    this.row(body, tb.enabled ? `Bonus Top Up +${tb.pct}% AKTIF` : 'Event Bonus Top Up belum aktif', tb.enabled ? `sampai ${tb.to.replace('T', ' ')} WIB` : 'Nanti diumumkan. Bonus top up biasa (+2% s/d +10%) tetap jalan.', []);
+
+    if (ev.gm && on.gm) this.gmPanel(body);
+  }
+
+  gmPanel(body) {
+    const on = this.game.online;
+    this.head(body, 'Panel GM (khusus GM)');
+    const box = document.createElement('div');
+    box.className = 'gm-panel';
+    const ids = [...on.remotes.values()].map((r) => `<option value="${r.id}">${r.name.replace(/[<>&"]/g, '')}</option>`).join('');
+    box.innerHTML = `
+      <label>Kirim ke <select id="gm-to"><option value="room">Semua di room</option>${ids}</select></label>
+      <label>Hadiah <select id="gm-kind"><option value="berlian">Berlian</option><option value="cash">Koin</option><option value="costume">Kostum</option><option value="item">Item permanen</option></select></label>
+      <label>Jumlah / id <input id="gm-amount" value="50" maxlength="24"></label>
+      <button id="gm-gift">Bagi hadiah</button>
+      <label>Pengumuman <input id="gm-text" maxlength="160" placeholder="Tulis pengumuman"></label>
+      <button id="gm-announce">Umumkan</button>
+      <button id="gm-hunt">Mulai Berburu sekarang</button>
+      <label>Maintenance (menit) <input id="gm-mt-min" value="5" maxlength="3"></label>
+      <label>Pesan <input id="gm-mt-msg" maxlength="160" value="Update event baru"></label>
+      <button id="gm-mt-on">Mulai Maintenance</button> <button id="gm-mt-off">Selesai Maintenance</button>`;
+    body.appendChild(box);
+    const v = (id) => box.querySelector(id).value;
+    box.querySelector('#gm-gift').onclick = () => {
+      const kind = v('#gm-kind');
+      on.gmCmd('gift', { to: v('#gm-to'), kind, amount: Number(v('#gm-amount')), id: v('#gm-amount') });
+      if (kind === 'costume' && !findCostume(v('#gm-amount'))) this.say(`Id kostum: ${COSTUMES.map((c) => c.id).join(', ')}`);
+    };
+    box.querySelector('#gm-announce').onclick = () => on.gmCmd('announce', { text: v('#gm-text') });
+    box.querySelector('#gm-hunt').onclick = () => on.gmCmd('hunt');
+    box.querySelector('#gm-mt-on').onclick = async () => { try { await on.setMaintenance(true, Number.isFinite(parseFloat(v('#gm-mt-min'))) ? parseFloat(v('#gm-mt-min')) : 5, v('#gm-mt-msg')); this.say('Maintenance dimulai: pemain dapat peringatan hitung mundur'); } catch (e) { this.say(e.message); } };
+    box.querySelector('#gm-mt-off').onclick = async () => { try { await on.setMaintenance(false); this.say('Maintenance selesai, pemain bisa masuk lagi'); } catch (e) { this.say(e.message); } };
+  }
+
+  // ---- Info Pembaruan (patch bulletin)
+  openBulletin(onClose = null) {
+    const old = document.getElementById('bulletin');
+    if (old) old.remove();
+    const box = document.createElement('div');
+    box.id = 'bulletin';
+    box.className = 'overlay bulletin';
+    const notes = BULLETIN.map((b) => `<section><h3>Versi ${b.version} <small>${b.date}</small></h3><p class="b-title">${b.title}</p><ul>${b.changes.map((c) => `<li>${c}</li>`).join('')}</ul></section>`).join('');
+    box.innerHTML = `<div class="panel"><h2>Info Pembaruan</h2>${notes}<button id="bulletin-close">Tutup</button></div>`;
+    document.body.appendChild(box);
+    box.querySelector('#bulletin-close').onclick = () => { box.remove(); if (onClose) onClose(); };
   }
 
   shopTopup(body) {
@@ -506,8 +767,23 @@ export class Menu {
     mode.textContent = on.topupMode === 'demo' ? 'MODE DEMO: tidak ada uang sungguhan. Tombol bayar cuma simulasi untuk uji coba.'
       : on.topupMode === 'midtrans-sandbox' ? 'MODE SANDBOX MIDTRANS: pembayaran uji coba, bukan uang sungguhan.' : 'Bayar lewat Midtrans: QRIS (scan pakai m-banking / DANA / OVO / GoPay / ShopeePay), GoPay, atau Virtual Account bank.';
     body.appendChild(mode);
+    // first-top-up promo banner, until the first top up is done (GM never sees it)
+    const promoOpen = on.profile && on.profile.promo && !on.profile.promo.claimed;
+    if (promoOpen) {
+      const ban = document.createElement('div');
+      ban.className = 'promo-banner';
+      ban.innerHTML = `<b>PROMO TOP UP PERTAMA</b><small>Cuma sekali, untuk top up pertamamu:</small>${FIRST_TOPUP_PROMO.tiers.map((t) => `<div class="tier"><b>${t.label}${t.id === 'elite' ? ' ke atas' : ''}</b> ${t.gets.join(' · ')}</div>`).join('')}<small>Top up Rp10.000 belum dapat promo.</small>`;
+      body.appendChild(ban);
+    }
+    const ev = on.eventState && on.eventState.topupBonus;
     for (const pack of TOPUP_PACKAGES) {
-      this.row(body, `<span class="gem">&#9670;</span> ${pack.label}`, pack.note || '', [[rupiah(pack.price), false, async (b) => {
+      // what this pack gives on top: promo (first top up) or the regular % (later top ups) + event bonus
+      const tier = promoOpen ? FIRST_TOPUP_PROMO.tiers.filter((t) => pack.price >= t.min).pop() : null;
+      const pct = tier ? tier.bonusPct : regularBonusPct(pack.price);
+      const extra = Math.round((pack.berlian * pct) / 100);
+      const bonus = tier ? `<b class="bonus promo">Promo +${pct}% (+${extra})</b>` : `<b class="bonus">Bonus +${pct}% (+${extra})</b>`;
+      const evb = ev && ev.enabled ? ` <b class="bonus promo">Event +${ev.pct}%</b>` : '';
+      this.row(body, `<span class="gem">&#9670;</span> ${pack.label} ${bonus}${evb}`, pack.note || '', [[rupiah(pack.price), false, async (b) => {
         b.disabled = true;
         try {
           const order = await on.topup(pack.id);
@@ -518,8 +794,12 @@ export class Menu {
     }
     const p = document.createElement('p');
     p.className = 'note';
-    p.textContent = 'Harga masih draf. Berlian dipakai buat beli senjata premium dan rumah.';
+    p.textContent = 'Harga & jumlah Berlian masih draf. Berlian dipakai buat senjata, skin senjata, kostum dan roket Basoka. Bonus top up biasa: s/d Rp50.000 +2%, Rp50.001–99.999 +3%, Rp100.000–500.000 +5%, di atas Rp500.000 +10%.';
     body.appendChild(p);
+    const legal = document.createElement('p');
+    legal.className = 'note legal-links';
+    legal.innerHTML = 'Dengan top up kamu setuju <a href="legal/syarat.html" target="_blank" rel="noopener">Syarat &amp; Ketentuan</a>, <a href="legal/privasi.html" target="_blank" rel="noopener">Kebijakan Privasi</a> dan <a href="legal/refund.html" target="_blank" rel="noopener">Kebijakan Refund</a>.';
+    body.appendChild(legal);
     this.gelarBox(body);
   }
 

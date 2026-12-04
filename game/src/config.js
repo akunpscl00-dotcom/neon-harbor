@@ -54,39 +54,46 @@ export const VEHICLES = {
   tidewater: { name: 'Tidewater Van', len: 5.4, wid: 2.2, hgt: 2.3, cabin: 0.75, maxSpeed: 26, accel: 8, grip: 6, value: 500, colors: ['#f1faee', '#a8dadc', '#ffb703', '#8ecae6'] },
   sabre: { name: 'Sabre GT', len: 4.6, wid: 2.0, hgt: 1.1, cabin: 0.42, maxSpeed: 52, accel: 22, grip: 8.5, value: 2600, colors: ['#ef233c', '#fca311', '#00f5d4', '#f72585'] },
   dune: { name: 'Dune Pickup', len: 5.2, wid: 2.1, hgt: 1.7, cabin: 0.45, maxSpeed: 31, accel: 11, grip: 6.5, value: 650, colors: ['#bc6c25', '#606c38', '#dda15e', '#fefae0'] },
-  cruiser: { name: 'Halcyon PD Cruiser', len: 4.9, wid: 2.0, hgt: 1.45, cabin: 0.55, maxSpeed: 44, accel: 17, grip: 8, value: 0, colors: ['#f8f9fa'], police: true },
+  cruiser: { name: 'Halcyon PD Cruiser', len: 4.9, wid: 2.0, hgt: 1.45, cabin: 0.55, maxSpeed: 34, accel: 12, grip: 8, value: 0, colors: ['#f8f9fa'], police: true },
   courier: { name: 'Ferro Courier', len: 5.0, wid: 2.1, hgt: 1.5, cabin: 0.55, maxSpeed: 40, accel: 15, grip: 7.5, value: 0, colors: ['#1b1b2f'] },
 };
 export const TRAFFIC_MODELS = ['vela', 'marlin', 'marlin', 'tidewater', 'dune', 'vela', 'sabre'];
 
+/**
+ * Weapons, weakest -> strongest (Bos, 4 Des 2026). `tier` follows that order; shotgun and sniper share
+ * tier 6 with different roles (shotgun close, sniper far with a scope). power() in tests checks the order.
+ *   1 Pukulan  2 Pisau  3 Pistol  4 Uzi  5 AK47  6 Shotgun / Sniper  7 Granat  8 Basoka
+ * blast = area damage radius (grenade explodes where it lands, the rocket where it hits).
+ * gun = how the weapon looks in the hand: [width, height, length] scale of the gun box.
+ */
 export const WEAPONS = {
-  fists: { name: 'Fists', damage: 14, rate: 0.45, range: 2.2, melee: true },
-  pistol: { name: 'P9 Pocket', damage: 26, rate: 0.26, range: 90, spread: 0.012, mag: 12, sound: 'pistol' },
-  smg: { name: 'Rattler SMG', damage: 15, rate: 0.085, range: 70, spread: 0.035, mag: 30, sound: 'smg' },
-  shotgun: { name: 'Breaker 12', damage: 13, pellets: 7, rate: 0.85, range: 35, spread: 0.09, mag: 6, sound: 'shotgun' },
-  // promo weapons (first top up): permanent, never sold in Lockbox Arms
-  uzi: { name: 'UZI', damage: 13, rate: 0.06, range: 55, spread: 0.05, mag: 32, sound: 'uzi', gun: 0.7 },
-  ak47: { name: 'AK47', damage: 30, rate: 0.11, range: 110, spread: 0.018, mag: 30, sound: 'rifle', gun: 1.7 },
+  fists: { name: 'Pukulan', tier: 1, damage: 14, rate: 0.45, range: 2.2, melee: true },
+  knife: { name: 'Pisau', tier: 2, damage: 30, rate: 0.42, range: 2.6, melee: true, gun: [0.35, 0.35, 0.8], sound: 'punch' },
+  pistol: { name: 'Pistol', tier: 3, damage: 34, rate: 0.28, range: 90, spread: 0.012, mag: 12, sound: 'pistol', gun: [1, 1, 1] },
+  uzi: { name: 'Uzi', tier: 4, damage: 17, rate: 0.065, range: 60, spread: 0.045, mag: 32, sound: 'uzi', gun: [1.1, 1.2, 0.8] },
+  ak47: { name: 'AK47', tier: 5, damage: 31, rate: 0.1, range: 120, spread: 0.016, mag: 30, sound: 'rifle', gun: [1.1, 1.2, 1.8] },
+  shotgun: { name: 'Shotgun', tier: 6, damage: 24, pellets: 8, rate: 0.6, range: 32, spread: 0.08, mag: 6, sound: 'shotgun', gun: [1.3, 1.3, 1.6] },
+  sniper: { name: 'Sniper', tier: 6, damage: 300, rate: 0.95, range: 320, spread: 0.0015, mag: 5, sound: 'rifle', scope: true, gun: [0.9, 1, 2.4] },
+  grenade: { name: 'Granat', tier: 7, damage: 220, rate: 1.0, range: 22, blast: 7, mag: 1, throw: true, sound: 'click', gun: [1.4, 1.4, 0.3] },
+  bazooka: { name: 'Basoka', tier: 8, damage: 420, rate: 1.6, range: 160, spread: 0.004, blast: 9, mag: 1, sound: 'shotgun', gun: [2.2, 2.2, 2.4] },
 };
-export const WEAPON_ORDER = ['fists', 'pistol', 'smg', 'shotgun', 'uzi', 'ak47'];
-/** Fresh ammo table with every weapon at 0 (fists unlimited). */
-export const emptyAmmo = () => Object.fromEntries(WEAPON_ORDER.map((id) => [id, id === 'fists' ? Infinity : 0]));
+export const WEAPON_ORDER = ['fists', 'knife', 'pistol', 'uzi', 'ak47', 'shotgun', 'sniper', 'grenade', 'bazooka'];
+/** Damage per second, plus area weapons count their blast: used to check the weak -> strong order. */
+export const power = (id) => { const w = WEAPONS[id]; return ((w.damage * (w.pellets ?? 1)) / w.rate) * (w.blast ? 1 + w.blast : 1); };
+/** Old weapon ids (before the 4 Des shop) mapped to the new list, for old saves. */
+export const OLD_WEAPON = { smg: 'uzi' };
+/** Fresh ammo table with every weapon at 0 (fists and knife unlimited). */
+export const emptyAmmo = () => Object.fromEntries(WEAPON_ORDER.map((id) => [id, WEAPONS[id].melee ? Infinity : 0]));
 
-export const SHOP_ITEMS = [
-  { id: 'pistol', label: 'P9 Pocket pistol', price: 300, weapon: 'pistol', ammo: 36 },
-  { id: 'pistolAmmo', label: 'P9 ammo (48)', price: 80, ammoFor: 'pistol', ammo: 48 },
-  { id: 'smg', label: 'Rattler SMG', price: 1200, weapon: 'smg', ammo: 90 },
-  { id: 'smgAmmo', label: 'Rattler ammo (120)', price: 160, ammoFor: 'smg', ammo: 120 },
-  { id: 'shotgun', label: 'Breaker 12 shotgun', price: 1600, weapon: 'shotgun', ammo: 24 },
-  { id: 'shotgunAmmo', label: 'Breaker shells (24)', price: 140, ammoFor: 'shotgun', ammo: 24 },
-  { id: 'armor', label: 'Kevlar vest', price: 450, armor: 100 },
-];
+/** Kept for old code paths; the shop itself now lives in catalog.js (SHOP). */
+export const SHOP_ITEMS = [];
 
 /** Heat (wanted level) tuning, index by level 0..5. */
+// Easier chases (Bos, 4 Des 2026). Before: cops [0,2,3,4,6,8], shoot from 2 stars, cooldown [0,14,20,28,36,45]
 export const HEAT = {
-  cops: [0, 2, 3, 4, 6, 8],
-  shoot: [false, false, true, true, true, true],
-  cooldown: [0, 14, 20, 28, 36, 45],
+  cops: [0, 1, 2, 3, 4, 5],
+  shoot: [false, false, false, true, true, true], // officers only open fire from 3 stars
+  cooldown: [0, 8, 12, 16, 22, 28], // seconds out of sight before the heat is gone
   max: 5,
 };
 

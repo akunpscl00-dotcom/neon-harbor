@@ -108,9 +108,10 @@ export class Hud {
     input.addEventListener('keyup', (e) => e.stopPropagation());
     const tap = (id, fn) => $(id).addEventListener('click', (e) => { e.stopPropagation(); fn(); });
     tap('ui-berlian', () => g.mode === 'play' && g.menu.openShop('topup'));
-    tap('ui-toko', () => g.mode === 'play' && g.menu.openShop('premium'));
+    tap('ui-toko', () => g.mode === 'play' && g.menu.openShop('koin'));
+    tap('ui-event', () => g.mode === 'play' && g.menu.openShop('event'));
     tap('ui-chat', () => { if (g.mode === 'play') this.openChat(); else if (!$('chat-input').classList.contains('hidden')) this.closeChat(true); });
-    for (const id of ['ui-berlian', 'ui-toko', 'ui-chat', 'chat-input']) $(id).addEventListener('pointerdown', (e) => e.stopPropagation());
+    for (const id of ['ui-berlian', 'ui-toko', 'ui-event', 'ui-chat', 'chat-input']) $(id).addEventListener('pointerdown', (e) => e.stopPropagation());
   }
 
   setObjective(title, text) {
@@ -192,7 +193,7 @@ export class Hud {
     const p = g.player;
     this.shownMoney += (g.money - this.shownMoney) * Math.min(1, dt * 6);
     if (Math.abs(g.money - this.shownMoney) < 1) this.shownMoney = g.money;
-    $('hud-money').textContent = `$${Math.round(this.shownMoney).toLocaleString('en-US')}`;
+    $('hud-money').textContent = `${Math.round(this.shownMoney).toLocaleString('id-ID')} Koin`;
     $('hud-clock').textContent = clockText(g.clock);
     const heat = g.police.level;
     let stars = '';

@@ -55,7 +55,7 @@ export const STORY = [
       { type: 'kill', text: 'Take out the Tidecutters.', spawn: [[yardX, yardZ - 10], [yardX + 6, yardZ], [yardX - 4, yardZ + 8], [yardX + 10, yardZ + 14], [yardX + 2, yardZ - 20]] },
       { type: 'goto', text: 'Grab the manifest.', at: { x: yardX, z: yardZ }, radius: 2.5, foot: true },
       { type: 'talk', lines: [['Nico', 'Ferro Maritime, shipment seven... it lists the diner as cleared for demolition.']] },
-      { type: 'reward', money: 2000, weapon: ['smg', 90] },
+      { type: 'reward', money: 2000, weapon: ['uzi', 90] },
     ],
   },
   {

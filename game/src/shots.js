@@ -93,8 +93,8 @@ const scenes = {
     const yardX = blockCenter(1) + 14;
     const yardZ = blockCenter(6);
     startPlay(game, yardX - 6, yardZ - 34, 0, 17.6);
-    game.player.giveWeapon('smg', 180);
-    game.player.selectWeapon('smg');
+    game.player.giveWeapon('uzi', 180);
+    game.player.selectWeapon('uzi');
     game.player.armor = 70;
     run(game, 5);
     setStage(game, 2, 'goto');

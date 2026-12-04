@@ -1,7 +1,7 @@
 // Neon Harbor: boots the city and every system, runs the frame loop, and owns the game's modes
 // (title, play, pause, shop, flatlined), money, the clock, saving and respawning.
 import * as THREE from 'three';
-import { CLOCK, PLAYER, WEAPONS, WEAPON_ORDER, emptyAmmo, blockCenter, roadCenter } from './config.js';
+import { CLOCK, PLAYER, WEAPONS, WEAPON_ORDER, OLD_WEAPON, VEHICLES, emptyAmmo, blockCenter, roadCenter } from './config.js';
 import { buildCity, collideCircle, districtAt } from './city.js';
 import { Sky } from './sky.js';
 import { Effects } from './effects.js';
@@ -21,8 +21,10 @@ import { TouchControls } from './touch.js';
 import { initAudio, play, setEngine, setSiren, setRadioEnabled, volume, setVolumes } from './audio.js';
 import { readSave, writeSave, readSettings } from './save.js';
 import { stageShot } from './shots.js';
+import { EventWorld } from './events.js';
 import { Online } from './net.js';
 import { findPremium } from './catalog.js';
+import { findCostume } from './costumes.js';
 
 const freshStats = () => ({ missions: 0, carsStolen: 0, carsSold: 0, distance: 0, kills: 0, maxHeat: 0, deaths: 0, busts: 0, playTime: 0 });
 
@@ -46,12 +48,14 @@ class Game {
     this.police = new Police(this);
     this.combat = new Combat(this);
     this.houses = new Set();
+    this.cars = new Set(); // owned cars (model ids), bought with Koin
     this.player = new Player(this, PLACES.safehouse.x, PLACES.safehouse.z + 2);
     this.places = new Places(this);
     this.missions = new Missions(this);
     this.hud = new Hud(this);
     this.menu = new Menu(this);
     this.online = new Online(this);
+    this.eventWorld = new EventWorld(this);
     this.hud.bindOnline();
     this.money = 0;
     this.clock = CLOCK.start;
@@ -98,7 +102,8 @@ class Game {
       else if (this.mode === 'shop') this.menu.closeShop();
     }
     if ((e.code === 'KeyT' || e.code === 'Enter') && this.mode === 'play' && this.online.connected) { e.preventDefault(); this.hud.openChat(); }
-    if (e.code === 'KeyB' && this.mode === 'play') this.menu.openShop('premium');
+    if (e.code === 'KeyB' && this.mode === 'play') this.menu.openShop('koin');
+    if (e.code === 'KeyJ' && this.mode === 'play') this.menu.openShop('event');
   }
 
   setMode(mode) {
@@ -121,7 +126,7 @@ class Game {
 
   addMoney(amount) {
     this.money = Math.max(0, this.money + amount);
-    if (amount > 0) this.hud.feed(`+$${amount.toLocaleString('en-US')}`);
+    if (amount > 0) this.hud.feed(`+${amount.toLocaleString('id-ID')} Koin`);
   }
 
   /** Move a person by (dx, dz), or to (x, z), sliding along walls and off car bodies. */
@@ -202,6 +207,7 @@ class Game {
     p.body.health = 100;
     this.places.setTokensTaken([]);
     this.houses = new Set();
+    this.cars = new Set(); // owned cars (model ids), bought with Koin
     this.applyOnlineProfile();
     this.placePlayer(PLACES.safehouse.x, PLACES.safehouse.z - 1.5, Math.PI);
     // a car waiting at the curb outside Bayview
@@ -220,13 +226,17 @@ class Game {
     this.money = save.money;
     this.clock = save.clock;
     this.stats = { ...freshStats(), ...save.stats };
-    p.owned = new Set(save.owned);
-    p.ammo = { ...emptyAmmo(), ...save.ammo };
-    p.selectWeapon(save.weapon);
+    // old saves: weapons from before the 4 Des shop (smg -> uzi)
+    const nw = (id) => OLD_WEAPON[id] || id;
+    p.owned = new Set(save.owned.map(nw).filter((id) => WEAPONS[id]));
+    p.ammo = emptyAmmo();
+    for (const [id, n] of Object.entries(save.ammo || {})) if (WEAPONS[nw(id)] && Number.isFinite(n)) p.ammo[nw(id)] += n;
+    p.selectWeapon(p.owned.has(nw(save.weapon)) ? nw(save.weapon) : 'fists');
     p.armor = save.player.armor;
     p.body.health = save.player.health;
     this.places.setTokensTaken(save.tokens);
     this.houses = new Set(save.houses || []);
+    this.cars = new Set(save.cars || []);
     this.applyOnlineProfile();
     this.missions.next = save.next;
     this.placePlayer(save.player.x, save.player.z, 0);
@@ -240,8 +250,9 @@ class Game {
     const prof = this.online && this.online.profile;
     if (prof) {
       for (const h of prof.houses) this.houses.add(h);
-      for (const id of prof.permanent) this.applyItem(findPremium(id), true);
+      for (const id of prof.permanent) { const it = findPremium(id); this.applyItem(it, true); if (it && it.car) this.cars.add(it.car); }
       if (prof.gm === true) this.applyGM();
+      this.player.body.setCostume(findCostume(prof.costume));
     }
     this.places.refreshHouses();
   }
@@ -256,14 +267,46 @@ class Game {
     p.armor = 100;
   }
 
-  /** Give the player what a shop item contains. quiet = re-applying an item already owned. */
+  /**
+   * Give the player what a shop item contains. quiet = re-applying an item already owned at login
+   * (gives the weapon, but no ammo / food / Koin again).
+   */
   applyItem(item, quiet = false) {
     if (!item) return;
     const p = this.player;
-    for (const w of item.weapons || []) if (!p.owned.has(w)) p.giveWeapon(w, 60);
-    if (item.armor) p.armor = 100;
-    if (item.ammoAll) for (const w of Object.keys(p.ammo)) if (Number.isFinite(p.ammo[w]) && p.owned.has(w)) p.ammo[w] += item.ammoAll;
+    for (const w of item.weapons || []) {
+      if (!p.owned.has(w)) p.giveWeapon(w, quiet ? 0 : (item.ammo && item.ammo[w]) || 0);
+      else if (!quiet && item.ammo && item.ammo[w]) p.ammo[w] += item.ammo[w];
+    }
+    if (!quiet && !item.weapons && item.ammo) for (const [w, n] of Object.entries(item.ammo)) if (Number.isFinite(p.ammo[w])) p.ammo[w] += n;
+    if (!quiet && item.heal) p.body.health = Math.min(PLAYER.maxHealth, p.body.health + item.heal);
+    if (!quiet && item.armor) p.armor = 100;
+    if (!quiet && item.ammoAll) for (const w of Object.keys(p.ammo)) if (Number.isFinite(p.ammo[w]) && p.owned.has(w)) p.ammo[w] += item.ammoAll;
     if (item.cash && !quiet) this.addMoney(item.cash);
+    if (p.mag === 0 && WEAPONS[p.weapon] && WEAPONS[p.weapon].mag) p.mag = Math.min(WEAPONS[p.weapon].mag, p.ammo[p.weapon]);
+  }
+
+  /** A reward from the server (event, GM gift, login): Koin, ammo, vest, permanent item. Berlian is in the profile. */
+  applyGrant(gr) {
+    if (!gr) return;
+    if (gr.cash) this.addMoney(gr.cash);
+    if (gr.ammoAll || gr.armor) this.applyItem({ ammoAll: gr.ammoAll, armor: gr.armor ? 100 : 0 });
+    if (gr.item) this.applyItem(findPremium(gr.item), false);
+    if (gr.cash) this.online.syncCash();
+  }
+
+  /** Call an owned car (garage): it appears at the kerb next to the player. */
+  callCar(model) {
+    const p = this.player;
+    if (p.vehicle) { this.hud.feed('Keluar dari mobil dulu'); return; }
+    const color = (VEHICLES[model].colors || ['#ffffff'])[0];
+    const h = p.body.heading;
+    const car = new Vehicle(this.scene, model, color, p.x + Math.cos(h) * 3.5, p.z - Math.sin(h) * 3.5, h);
+    car.keep = true; // traffic never recycles your own car
+    car.owned = true;
+    if (this.ownCar && this.ownCar !== car && !this.ownCar.driver) this.ownCar.remove();
+    this.ownCar = car;
+    this.hud.feed(`${VEHICLES[model].name} datang`);
   }
 
   saveGame(auto = false) {
@@ -323,7 +366,7 @@ class Game {
     if (home) this.hud.feed(`Bangun di ${home.name}`);
     this.clock = (this.clock + 6) % 24;
     this.mode = 'play';
-    this.hud.feed(`${busted ? 'Bail' : 'Hospital bill'}: $${fee}`);
+    this.hud.feed(`${busted ? 'Bail' : 'Hospital bill'}: ${fee} Koin`);
   }
 
   // ---- the frame ----
@@ -341,6 +384,7 @@ class Game {
     this.touch.update();
     this.time += dt;
     this.online.update(dt);
+    this.eventWorld.update(dt);
     if (this.mode === 'title') { this.stepTitle(dt); return; }
     if (this.mode === 'pause' || this.mode === 'shop') return;
     const p = this.player;

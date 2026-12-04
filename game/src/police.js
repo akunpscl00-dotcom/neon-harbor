@@ -39,11 +39,13 @@ export function updateShooter(h, dt, game, opts) {
   if (h.cool <= 0) {
     h.cool = opts.interval + rand() * 0.6;
     eye.set(h.x, 1.55, h.z);
-    const miss = Math.min(0.9, 0.2 + d / 60 + (p.vehicle ? 0.15 : 0) + (p.body.speed > 5 ? 0.2 : 0));
+    // opts.miss adds to the base miss chance, opts.wild widens a missed shot (officers: easier since 4 Des)
+    const miss = Math.min(0.95, 0.2 + (opts.miss ?? 0) + d / 60 + (p.vehicle ? 0.15 : 0) + (p.body.speed > 5 ? 0.2 : 0));
     aim.set(p.x - h.x, 1.2 - 1.55, p.z - h.z).normalize();
-    if (rand() < miss) { aim.x += (rand() - 0.5) * 0.3; aim.y += (rand() - 0.3) * 0.2; aim.z += (rand() - 0.5) * 0.3; aim.normalize(); }
+    const wild = opts.wild ?? 1;
+    if (rand() < miss) { aim.x += (rand() - 0.5) * 0.3 * wild; aim.y += (rand() - 0.3) * 0.2 * wild; aim.z += (rand() - 0.5) * 0.3 * wild; aim.normalize(); }
     muzzle.set(h.x + Math.sin(h.heading) * 0.6 + Math.cos(h.heading) * -0.35, 1.5, h.z + Math.cos(h.heading) * 0.6 - Math.sin(h.heading) * -0.35);
-    game.combat.shoot(h, opts.weapon, eye, aim, muzzle, false);
+    game.combat.shoot(h, opts.weapon, eye, aim, muzzle, false, opts.dmg ?? 1);
   }
   return d;
 }
@@ -92,13 +94,13 @@ export class Police {
     const seen = this.witnessed(x, z);
     const L = this.level;
     switch (kind) {
-      case 'gunfire': if (seen || L > 0) this.setLevel(Math.max(L, 1)); break;
+      case 'gunfire': if (seen) this.setLevel(Math.max(L, 1)); break; // before: also unseen while wanted
       case 'assault': if (seen) this.setLevel(Math.max(L, 1)); break;
-      case 'kill': this.setLevel(seen ? Math.max(L + 1, 2) : Math.max(L, 1)); break;
+      case 'kill': if (seen) this.setLevel(L >= 2 ? Math.min(L + 1, 3) : 2); else this.setLevel(Math.max(L, 1)); break; // before: +1 every seen kill, no cap
       case 'carjack': if (seen) this.setLevel(Math.max(L, 1)); break;
       case 'hurtcop': this.setLevel(Math.max(L, 2)); break;
       case 'killcop': this.setLevel(Math.max(L + 1, 3)); break;
-      case 'copcar': this.setLevel(Math.max(L, 2)); break;
+      case 'copcar': if (seen) this.setLevel(Math.max(L, 2)); else this.setLevel(Math.max(L, 1)); break;
       case 'explosion': this.setLevel(Math.max(L, 2)); break;
       case 'ram': if (seen) this.setLevel(Math.max(L, 1)); break;
       default: break;
@@ -160,7 +162,7 @@ export class Police {
     // heat cools off only while no officer can see the player
     this.seen = false;
     if (this.level > 0) {
-      this.seen = this.witnessed(p.x, p.z, 70);
+      this.seen = this.witnessed(p.x, p.z, 55); // before 70: they lose sight of you sooner
       if (this.seen) this.unseen = 0;
       else {
         this.unseen += dt;
@@ -247,7 +249,7 @@ export class Police {
           if (this.level > 0) cop.calm = false;
         } else {
           const shoot = HEAT.shoot[this.level] && !g.player.surrendering;
-          const dist = updateShooter(cop, dt, g, { range: shoot ? 14 : 1.6, shoot, weapon: this.level >= 4 ? 'smg' : 'pistol', interval: this.level >= 4 ? 0.5 : 1.1, run: 6 });
+          const dist = updateShooter(cop, dt, g, { range: shoot ? 14 : 1.6, shoot, weapon: this.level >= 4 ? 'uzi' : 'pistol', interval: this.level >= 4 ? 1.0 : 1.8, run: 6, miss: 0.15, wild: 1.6, dmg: 0.5 });
           if (dist < 2.6 && (!p.vehicle || Math.abs(p.vehicle.speed) < 1.5) && this.level <= 2) busting = true;
         }
       }

@@ -76,6 +76,8 @@ function collectBlips(game, time) {
   for (const v of vehicles) if (v.model.police && !v.wrecked && v.siren) list.push([v.x, v.z, flash, 4.5, 'dot', '', false]);
   for (const c of game.police.cops) if (c.alive) list.push([c.x, c.z, flash, 3, 'dot', '', false]);
   if (game.player.vehicle === null) for (const v of vehicles) if (v.mission && !v.wrecked && v !== m.target) list.push([v.x, v.z, '#3fd6c6', 5, 'square', '', true]);
+  if (game.eventWorld) list.push(...game.eventWorld.blips());
+  if (game.ownCar && !game.ownCar.wrecked && game.player.vehicle !== game.ownCar) list.push([game.ownCar.x, game.ownCar.z, '#7cff6b', 5, 'square', '', true]);
   return list;
 }
 
