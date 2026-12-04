@@ -28,7 +28,7 @@ const STATUS_CHECK = process.env.MIDTRANS_STATUS_CHECK !== '0';
 const DEMO_ALLOWED = !SERVER_KEY && (process.env.NODE_ENV !== 'production' || process.env.TOPUP_DEMO === '1');
 const SNAP_URL = process.env.MIDTRANS_SNAP_URL || (IS_PRODUCTION ? 'https://app.midtrans.com/snap/v1/transactions' : 'https://app.sandbox.midtrans.com/snap/v1/transactions');
 const API_URL = process.env.MIDTRANS_API_URL || (IS_PRODUCTION ? 'https://api.midtrans.com' : 'https://api.sandbox.midtrans.com');
-const ROOM_SIZE = 20;
+const ROOM_SIZE = 25;
 const TICK_MS = 100;
 
 // ---------------------------------------------------------------- storage

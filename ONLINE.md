@@ -2,7 +2,7 @@
 
 Adds to the single-player game:
 
-- **Main Online**: guest account (name only), rooms of up to 20 players, other players shown as people or cars with name tags, chat (T / Enter, or the Chat button on phones). If no server answers, the game stays single-player as before.
+- **Main Online**: guest account (name only), rooms of up to 25 players (a new room opens automatically when one is full), other players shown as people or cars with name tags, chat (T / Enter, or the Chat button on phones). If no server answers, the game stays single-player as before.
 - **Toko** (B, or the Toko button): weapons for in-game `$`, premium items for **Berlian**, houses for `$` or Berlian, and **Top Up**.
 - **Rumah**: 4 houses on the map (gold rings, teal once owned). Owned houses pay rent every minute of play, save the game, and are where you wake up after flatlining or getting cuffed.
 - **Top Up Berlian** (draft prices: 100 = Rp10.000, 550 = Rp50.000, 1.200 = Rp100.000) through **Midtrans Snap**.
