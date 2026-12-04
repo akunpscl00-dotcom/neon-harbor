@@ -8,6 +8,7 @@ export const BULLETIN = [
     changes: [
       'Top Up sekarang bisa bayar di Indomaret dan Alfamart: dapat kode bayar, tunjukkan ke kasir, bayar tunai. Berlian masuk otomatis beberapa menit setelah bayar.',
       'Daftar cara bayar tampil di layar Top Up: Scan QRIS (bisa pakai DANA, OVO, LinkAja, m-banking), GoPay, ShopeePay, Transfer Bank (VA), Indomaret, Alfamart.',
+      'Pilih cara bayar dulu, total sudah termasuk biaya admin yang ditampilkan: layar Top Up menunjukkan Harga paket + Biaya admin = Total bayar untuk tiap cara bayar. Scan QRIS paling murah. Bonus, promo dan gelar tetap dihitung dari harga paket.',
       'Kode bayar / halaman bayar berlaku sekitar 24 jam. Kalau lewat, pesanan batal sendiri dan tidak ada yang terpotong.',
       'Co-GM: Koin dan Berlian sekarang tampil penuh (\u221e) dan bisa dipakai belanja untuk diri sendiri, termasuk makanan, peluru, garasi dan bikin geng. Tetap tidak bisa diberikan ke pemain lain.',
       'Gelar Co-GM1 sampai Co-GM5 sekarang lebih keren dari MYTHIC: plat tosca bercahaya, kilau perak berjalan, perisai bintang dan kilauan kecil. GM tetap yang paling atas.',

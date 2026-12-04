@@ -30,7 +30,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { makeGoogleVerifier } from './google.js';
 import { createEmailAuth, hashPassword, verifyPassword, normEmail, validEmail, passwordError } from './emailauth.js';
-import { HOUSES, PREMIUM_ITEMS, TOPUP_PACKAGES, TITLES, GM_TITLE, findHouse, findPremium, findPackage, titleFor, titleRank } from '../game/src/catalog.js';
+import { HOUSES, PREMIUM_ITEMS, TOPUP_PACKAGES, TITLES, GM_TITLE, findHouse, findPremium, findPackage, titleFor, titleRank, PAYMENT_METHODS, findPaymentMethod, topupQuote } from '../game/src/catalog.js';
 import { OLD_ITEMS, itemCurrency, itemPrice, WEAPON_SKINS, findSkin } from '../game/src/catalog.js';
 import { NEWBIE_TITLE, FIRST_TOPUP_PROMO, REGULAR_TOPUP_BONUS, promoTierFor, promoBonus, regularBonus } from '../game/src/catalog.js';
 import { COSTUMES, findCostume } from '../game/src/costumes.js';
@@ -61,6 +61,13 @@ const verifyGoogle = makeGoogleVerifier({ clientId: GOOGLE_CLIENT_ID, ...(proces
 // MIDTRANS_DANA=1 (it has to be activated on the Midtrans account first); DANA users can always pay by scanning QRIS.
 // Google Play billing is NOT possible here: this is a web game (Play Billing needs an Android app on Play Store).
 export const ENABLED_PAYMENTS = ['other_qris', 'gopay', 'shopeepay', ...(process.env.MIDTRANS_DANA === '1' ? ['dana'] : []), 'bca_va', 'bni_va', 'bri_va', 'permata_va', 'echannel', 'indomaret', 'alfamart'];
+/** v1.4.2 (Bos 5 Des 00:11): the player picks one way to pay in the game first and pays pack price + admin fee
+ *  (fee table: PAYMENT_METHODS in game/src/catalog.js). Methods that need an env flag (DANA) show only when it is '1'. */
+export const activeMethods = () => PAYMENT_METHODS.filter((m) => !m.needsEnv || process.env[m.needsEnv] === '1');
+/** Old cached game builds send no method; only allowed when this is '1' (tests / dev). Live: the game must pick one. */
+const ALLOW_NO_METHOD = process.env.TOPUP_ALLOW_NO_METHOD === '1';
+/** What a top up is worth for titles, promo and bonus: the PACK PRICE, never the admin fee (old orders: amount). */
+export const orderPrice = (o) => (Number.isFinite(Number(o.price)) && Number(o.price) > 0 ? Math.round(Number(o.price)) : Math.max(0, Math.round(Number(o.amount) || 0)));
 /** Snap payment page + codes (VA numbers, store codes) stay valid this long; unpaid orders are closed after it. */
 const TOPUP_EXPIRY_HOURS = Math.max(1, Math.min(72, Number(process.env.TOPUP_EXPIRY_HOURS) || 24));
 const CLOSED = ['deny', 'cancel', 'expire', 'failure'];
@@ -126,7 +133,7 @@ const WEAPON_ITEMS = () => PREMIUM_ITEMS.filter((i) => i.permanent && (i.weapons
 for (const p of Object.values(db.players)) p.spent = 0;
 for (const o of Object.values(db.orders)) {
   const p = db.players[o.playerId];
-  if (p && !isGM(p) && countsForTitle(o)) p.spent += Math.max(0, Math.round(Number(o.amount) || 0));
+  if (p && !isGM(p) && countsForTitle(o)) p.spent += orderPrice(o);
 }
 // GM outranks every spender title and replaces it
 const titleId = (p) => { if (isGM(p)) return GM_TITLE.id; if (coGmNo(p)) return `cogm${coGmNo(p)}`; const t = titleFor(p.spent || 0); return t ? t.id : (p.starterTitle === NEWBIE_TITLE.id ? NEWBIE_TITLE.id : null); };
@@ -322,11 +329,11 @@ function creditOrder(order, how) {
   order.via = how;
   p.berlian += order.berlian;
   const before = titleId(p);
-  if (!isGM(p) && countsForTitle(order)) p.spent = (p.spent || 0) + order.amount;
+  if (!isGM(p) && countsForTitle(order)) p.spent = (p.spent || 0) + orderPrice(order);
   // PROMO TOP UP PERTAMA: the first counted top up that reaches a tier; once per account, ever
   let promo = null;
   if (!isGM(p) && countsForTitle(order) && !p.promo) {
-    const tier = promoTierFor(order.amount);
+    const tier = promoTierFor(orderPrice(order));
     if (tier) {
       const bonus = promoBonus(tier, order.berlian);
       p.promo = { tier: tier.id, orderId: order.orderId, bonus, at: order.paidAt };
@@ -340,7 +347,7 @@ function creditOrder(order, how) {
     }
   }
   // regular bonus on every other paid top up (not on the promo order, never for GM)
-  const regBonus = !promo && !isGM(p) && countsForTitle(order) ? regularBonus(order.amount, order.berlian) : 0;
+  const regBonus = !promo && !isGM(p) && countsForTitle(order) ? regularBonus(orderPrice(order), order.berlian) : 0;
   if (regBonus) { p.berlian += regBonus; order.regularBonus = regBonus; }
   // Event Bonus Top Up (off by default)
   const evPct = isGM(p) ? 0 : events.topupBonusPct();
@@ -414,6 +421,12 @@ async function handleNotification(req, res) {
       return;
     }
   }
+  if (state.payment_type && order.method && order.method !== 'semua') {
+    const m = findPaymentMethod(order.method);
+    const pt = String(state.payment_type).slice(0, 30);
+    order.paymentType = pt;
+    if (m && !m.family.includes(pt)) console.warn('[midtrans] paid with a different way than picked', orderId, order.method, pt); // amount already checked, still credit
+  }
   if (isPaid(state)) creditOrder(order, 'midtrans');
   else if (CLOSED.includes(state.transaction_status) && order.status !== 'paid') { order.status = state.transaction_status; order.closedAt = new Date().toISOString(); persist(); }
   // pending (e.g. Indomaret/Alfamart code made, not paid yet): no Berlian; a closed order never re-opens
@@ -425,18 +438,32 @@ async function createTopup(p, body, req, res) {
   const pack = findPackage(body.packageId);
   if (!pack) { send(res, 400, { error: 'paket tidak ada' }); return; }
   if (limited(`topup:${p.id}`, 10, 60_000)) { send(res, 429, { error: 'terlalu sering, coba lagi sebentar' }); return; }
+  if (!SERVER_KEY && !DEMO_ALLOWED) { send(res, 503, { error: 'Top up belum aktif' }); return; }
+  const methodId = body.method == null || body.method === '' ? null : String(body.method).slice(0, 20);
+  let method = null;
+  if (!methodId) {
+    if (!ALLOW_NO_METHOD) { send(res, 400, { error: 'Pilih cara bayar dulu (perbarui game kalau pilihannya belum muncul)' }); return; }
+  } else {
+    method = activeMethods().find((m) => m.id === methodId) || null;
+    if (!method) { send(res, 400, { error: 'Cara bayar ini belum tersedia' }); return; }
+  }
+  // server-side quote only; whatever the phone shows is just a preview
+  const q = method ? topupQuote(pack.price, method.id) : { method: 'semua', price: pack.price, fee: 0, total: pack.price };
   const orderId = `NH-${Date.now().toString(36)}-${crypto.randomBytes(4).toString('hex')}`;
-  const order = { orderId, playerId: p.id, packageId: pack.id, berlian: pack.berlian, amount: pack.price, status: 'pending', createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + TOPUP_EXPIRY_HOURS * 3600_000).toISOString() };
+  const order = { orderId, playerId: p.id, packageId: pack.id, berlian: pack.berlian, price: pack.price, fee: q.fee, amount: q.total, method: q.method, status: 'pending', createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + TOPUP_EXPIRY_HOURS * 3600_000).toISOString() };
+  const items = [{ id: pack.id, price: pack.price, quantity: 1, name: `Neon Harbor ${pack.label}`.slice(0, 50) }];
+  if (q.fee > 0) items.push({ id: `admin-${q.method}`, price: q.fee, quantity: 1, name: `Biaya admin ${method.name}`.slice(0, 50) });
+  const quote = { price: pack.price, fee: q.fee, total: q.total, method: q.method };
   if (SERVER_KEY) {
     try {
       const r = await fetch(SNAP_URL, {
         method: 'POST',
         headers: { 'content-type': 'application/json', accept: 'application/json', authorization: midtransAuth() },
         body: JSON.stringify({
-          transaction_details: { order_id: orderId, gross_amount: pack.price },
-          item_details: [{ id: pack.id, price: pack.price, quantity: 1, name: `Neon Harbor ${pack.label}` }],
+          transaction_details: { order_id: orderId, gross_amount: q.total },
+          item_details: items,
           customer_details: { first_name: p.name },
-          enabled_payments: ENABLED_PAYMENTS,
+          enabled_payments: method ? method.snap : ENABLED_PAYMENTS,
           expiry: { unit: 'hour', duration: TOPUP_EXPIRY_HOURS },
         }),
       });
@@ -445,7 +472,7 @@ async function createTopup(p, body, req, res) {
       order.mode = 'midtrans';
       db.orders[orderId] = order;
       persist();
-      send(res, 200, { orderId, mode: 'midtrans', sandbox: !IS_PRODUCTION, token: j.token, redirectUrl: j.redirect_url });
+      send(res, 200, { orderId, mode: 'midtrans', sandbox: !IS_PRODUCTION, token: j.token, redirectUrl: j.redirect_url, ...quote });
     } catch (e) {
       send(res, 502, { error: 'gagal menghubungi Midtrans' });
     }
@@ -455,7 +482,7 @@ async function createTopup(p, body, req, res) {
   order.mode = 'demo';
   db.orders[orderId] = order;
   persist();
-  send(res, 200, { orderId, mode: 'demo' });
+  send(res, 200, { orderId, mode: 'demo', ...quote });
 }
 
 // ---------------------------------------------------------------- Google login
@@ -589,7 +616,7 @@ async function api(req, res, url) {
   const route = `${req.method} ${url.pathname}`;
   if (req.method === 'OPTIONS') { send(res, 204, ''); return; }
   if (route === 'GET /api/health' || route === 'GET /healthz') {
-    send(res, 200, { ok: true, maintenance: maintenance(), online: LOGIN_MODE !== 'off', login: LOGIN_MODE, email: EMAIL.mode !== 'off' && LOGIN_MODE !== 'off' ? 'on' : 'off', googleClientId: GOOGLE_CLIENT_ID || null, topup: SERVER_KEY ? (IS_PRODUCTION ? 'midtrans' : 'midtrans-sandbox') : DEMO_ALLOWED ? 'demo' : 'off', payments: ENABLED_PAYMENTS, players: clients.size });
+    send(res, 200, { ok: true, maintenance: maintenance(), online: LOGIN_MODE !== 'off', login: LOGIN_MODE, email: EMAIL.mode !== 'off' && LOGIN_MODE !== 'off' ? 'on' : 'off', googleClientId: GOOGLE_CLIENT_ID || null, topup: SERVER_KEY ? (IS_PRODUCTION ? 'midtrans' : 'midtrans-sandbox') : DEMO_ALLOWED ? 'demo' : 'off', payments: ENABLED_PAYMENTS, methods: activeMethods().map((m) => ({ id: m.id, name: m.name })), players: clients.size });
     return;
   }
   if (route === 'GET /api/catalog') { send(res, 200, { houses: HOUSES, premium: PREMIUM_ITEMS, packages: TOPUP_PACKAGES, titles: TITLES, costumes: COSTUMES, skins: WEAPON_SKINS, promo: FIRST_TOPUP_PROMO, regularBonus: REGULAR_TOPUP_BONUS.map((r) => ({ ...r, max: Number.isFinite(r.max) ? r.max : null })) }); return; }
@@ -883,7 +910,7 @@ async function api(req, res, url) {
     const order = db.orders[m[1]];
     if (!order || order.playerId !== p.id) { send(res, 404, { error: 'order tidak ada' }); return; }
     closeIfStale(order);
-    send(res, 200, { status: order.status, berlian: order.berlian, expiresAt: order.expiresAt || null, paymentType: order.paymentType || null, profile: publicProfile(p) });
+    send(res, 200, { status: order.status, berlian: order.berlian, expiresAt: order.expiresAt || null, paymentType: order.paymentType || null, price: orderPrice(order), fee: order.fee || 0, total: order.amount, method: order.method || null, profile: publicProfile(p) });
     return;
   }
   send(res, 404, { error: 'not found' });

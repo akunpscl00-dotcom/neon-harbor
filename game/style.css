@@ -449,3 +449,18 @@ html.touch .guide .g-foot { margin-top: 6px; }
 .pay-legend .pay i { font-style: normal; font-weight: 900; font-size: 10px; width: 20px; height: 20px; line-height: 20px; text-align: center; border-radius: 50%; background: #4ff3ff; color: #04131a; }
 .pay-legend .pay-gopay i { background: #19c37d; } .pay-legend .pay-shopee i { background: #ff6a2b; } .pay-legend .pay-dana i { background: #2d8cff; color: #fff; }
 .pay-legend .pay-va i { background: #c9d2ff; } .pay-legend .pay-idm i { background: #ffd23f; } .pay-legend .pay-alfa i { background: #ff4d4d; color: #fff; }
+/* v1.4.2: pilih cara bayar + rincian biaya admin */
+.pay-head { margin: 4px 0; }
+.pay-hint { color: #9ff7c8; }
+.pay-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 8px 0; }
+.pay-opt { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 8px 10px; border: 1px solid #ffffff33; border-radius: 10px; background: #0c0818cc; color: #fff; text-align: left; font-size: 13px; }
+.pay-opt.on { border-color: #4ff3ff; box-shadow: 0 0 0 2px #4ff3ff55; }
+.pay-opt small { opacity: 0.75; } .pay-opt b { font-size: 15px; }
+.pay-opt .pay { display: inline-flex; align-items: center; gap: 5px; font-weight: 700; }
+.pay-opt .pay i { font-style: normal; font-weight: 900; font-size: 10px; width: 20px; height: 20px; line-height: 20px; text-align: center; border-radius: 50%; background: #4ff3ff; color: #04131a; }
+.pay-opt .pay-gopay i { background: #19c37d; } .pay-opt .pay-shopeepay i { background: #ff6a2b; } .pay-opt .pay-dana i { background: #2d8cff; color: #fff; }
+.pay-opt .pay-va i { background: #c9d2ff; } .pay-opt .pay-indomaret i { background: #ffd23f; } .pay-opt .pay-alfamart i { background: #ff4d4d; color: #fff; }
+.pay-sum { margin: 8px 0; padding: 10px 12px; border: 1px solid #4ff3ff66; border-radius: 10px; background: #08131acc; font-size: 14px; }
+.pay-sum div { display: flex; justify-content: space-between; gap: 10px; padding: 2px 0; }
+.pay-sum .tot { border-top: 1px solid #ffffff33; margin-top: 4px; padding-top: 6px; font-size: 16px; color: #4ff3ff; }
+.pay-sum small { display: block; opacity: 0.8; margin-top: 4px; }

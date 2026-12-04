@@ -1,7 +1,7 @@
 // Menus: the title screen, the pause menu (map, story, stats, settings, controls, save/load) and the Lockbox Arms shop.
 import { showCharacter } from './charpick.js';
 import { WEAPONS, VEHICLES } from './config.js';
-import { HOUSES, PREMIUM_ITEMS, TOPUP_PACKAGES, TITLES, WEAPON_SKINS, SKIN_STYLES, SKIN_WEAPONS, findSkin, FIRST_TOPUP_PROMO, findHouse, findTitle, nextTitle, rupiah, itemCurrency, itemPrice, regularBonusPct } from './catalog.js';
+import { HOUSES, PREMIUM_ITEMS, TOPUP_PACKAGES, TITLES, WEAPON_SKINS, SKIN_STYLES, SKIN_WEAPONS, findSkin, FIRST_TOPUP_PROMO, findHouse, findTitle, nextTitle, rupiah, itemCurrency, itemPrice, regularBonusPct, PAYMENT_METHODS, topupQuote } from './catalog.js';
 import { COSTUMES, SHOP_COSTUMES, findCostume } from './costumes.js';
 import { BULLETIN, BULLETIN_VERSION } from './bulletin.js';
 import { titleBadge } from './hud.js';
@@ -844,14 +844,7 @@ export class Menu {
       const extra = Math.round((pack.berlian * pct) / 100);
       const bonus = tier ? `<b class="bonus promo">Promo +${pct}% (+${extra})</b>` : `<b class="bonus">Bonus +${pct}% (+${extra})</b>`;
       const evb = ev && ev.enabled ? ` <b class="bonus promo">Event +${ev.pct}%</b>` : '';
-      this.row(body, `<span class="gem">&#9670;</span> ${pack.label} ${bonus}${evb}`, pack.note || '', [[rupiah(pack.price), false, async (b) => {
-        b.disabled = true;
-        try {
-          const order = await on.topup(pack.id);
-          if (order.mode === 'demo') this.demoPay(order, pack);
-          else this.realPay(order, pack);
-        } catch (e) { play('fail'); this.say(e.message); }
-      }]]);
+      this.row(body, `<span class="gem">&#9670;</span> ${pack.label} ${bonus}${evb}`, pack.note || '', [[rupiah(pack.price), false, () => this.payPicker(pack)]]);
     }
     const p = document.createElement('p');
     p.className = 'note';
@@ -916,7 +909,7 @@ export class Menu {
   demoPay(order, pack) {
     const g = this.game;
     const body = $('shop-body');
-    body.innerHTML = `<p class="demo">MODE DEMO</p><p>Pesanan ${pack.label} (${rupiah(pack.price)}). Ini simulasi, tidak ada uang yang ditarik.</p>`;
+    body.innerHTML = `<p class="demo">MODE DEMO</p><p>Pesanan ${pack.label} (total ${rupiah(order.total || pack.price)}). Ini simulasi, tidak ada uang yang ditarik.</p>`;
     this.row(body, 'Bayar (simulasi)', '', [['Bayar', false, async (b) => {
       b.disabled = true;
       try {
@@ -926,6 +919,52 @@ export class Menu {
         this.say(`+${pack.berlian} Berlian masuk (demo)`);
       } catch (e) { this.say(e.message); }
     }], ['Batal', false, () => { this.shopTab = 'topup'; this.renderShop(); }]]);
+  }
+
+  /** v1.4.2 (Bos 5 Des): pick the way to pay first; the screen shows Harga paket + Biaya admin = Total bayar.
+   *  This is only a preview; the server recomputes the total and Midtrans charges that. */
+  payPicker(pack, chosen = null) {
+    const on = this.game.online;
+    const body = $('shop-body');
+    const list = on.methods || PAYMENT_METHODS.filter((m) => !m.needsEnv || (on.payments || []).includes('dana')).map((m) => m.id);
+    const methods = PAYMENT_METHODS.filter((m) => list.includes(m.id));
+    body.innerHTML = `<h3 class="pay-head">Pilih cara bayar</h3><p class="note">${pack.label} · harga paket ${rupiah(pack.price)}. Biaya admin dari penyedia pembayaran ditambahkan ke total.</p>`;
+    if (pack.price < 50000) {
+      const h = document.createElement('p');
+      h.className = 'note pay-hint';
+      h.textContent = 'Tips: untuk paket kecil, Scan QRIS paling murah biaya adminnya. Transfer Bank dan Indomaret/Alfamart kena biaya tetap.';
+      body.appendChild(h);
+    }
+    const grid = document.createElement('div');
+    grid.className = 'pay-pick';
+    for (const m of methods) {
+      const q = topupQuote(pack.price, m.id);
+      const b = document.createElement('button');
+      b.className = `pay-opt${chosen === m.id ? ' on' : ''}`;
+      b.innerHTML = `<span class="pay pay-${m.id}"><i>${m.mark}</i>${m.name}</span><small>admin ${rupiah(q.fee)}</small><b>${rupiah(q.total)}</b>`;
+      b.onclick = () => this.payPicker(pack, m.id);
+      grid.appendChild(b);
+    }
+    body.appendChild(grid);
+    if (chosen) {
+      const m = methods.find((x) => x.id === chosen);
+      const q = topupQuote(pack.price, chosen);
+      const box = document.createElement('div');
+      box.className = 'pay-sum';
+      box.innerHTML = `<div><span>Harga paket</span><b>${rupiah(q.price)}</b></div><div><span>Biaya admin ${m.name}</span><b>${rupiah(q.fee)}</b></div><div class="tot"><span>Total bayar</span><b>${rupiah(q.total)}</b></div>`
+        + (['indomaret', 'alfamart'].includes(chosen) ? '<small>Kamu dapat kode bayar, tunjukkan ke kasir dan bayar tunai. Berlaku sekitar 24 jam.</small>' : '')
+        + '<small>Biaya admin dibayar ke penyedia pembayaran dan tidak bisa dikembalikan.</small>';
+      body.appendChild(box);
+    }
+    this.row(body, '', '', [[chosen ? `Bayar ${rupiah(topupQuote(pack.price, chosen).total)}` : 'Pilih cara bayar dulu', !chosen, async (b) => {
+      if (!chosen) return;
+      b.disabled = true;
+      try {
+        const order = await on.topup(pack.id, chosen);
+        if (order.mode === 'demo') this.demoPay(order, pack);
+        else this.realPay(order, pack);
+      } catch (e) { play('fail'); this.say(e.message); b.disabled = false; }
+    }], ['Kembali', false, () => { this.shopTab = 'topup'; this.renderShop(); }]]);
   }
 
   /** v1.4.2: which ways to pay (text/CSS marks only, no brand logos). DANA shows only if the server enabled it. */
@@ -951,7 +990,7 @@ export class Menu {
     const g = this.game;
     window.open(order.redirectUrl, '_blank', 'noopener');
     const body = $('shop-body');
-    body.innerHTML = `<p>Selesaikan pembayaran ${pack.label} (${rupiah(pack.price)}) di halaman Midtrans yang baru terbuka.</p><p class="note">Berlian masuk otomatis setelah pembayaran dikonfirmasi Midtrans. Bayar di Indomaret/Alfamart? Simpan kode bayarnya, bayar di kasir (berlaku ~24 jam). Berlian masuk beberapa menit setelah bayar, walau game ditutup.</p>`;
+    body.innerHTML = `<p>Selesaikan pembayaran ${pack.label} (total ${rupiah(order.total || pack.price)}, sudah termasuk biaya admin) di halaman Midtrans yang baru terbuka.</p><p class="note">Berlian masuk otomatis setelah pembayaran dikonfirmasi Midtrans. Bayar di Indomaret/Alfamart? Simpan kode bayarnya, bayar di kasir (berlaku ~24 jam). Berlian masuk beberapa menit setelah bayar, walau game ditutup.</p>`;
     this.row(body, 'Halaman bayar tidak terbuka?', '', [['Buka lagi', false, () => window.open(order.redirectUrl, '_blank', 'noopener')], ['Tutup', false, () => this.closeShop()]]);
     let tries = 0;
     const poll = async () => {

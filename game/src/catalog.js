@@ -12,6 +12,47 @@ export const TOPUP_PACKAGES = [
 ];
 
 /**
+ * BIAYA ADMIN per cara bayar (Bos 5 Des 2026 00:11: pemain yang bayar biaya admin, pemilik terima harga paket utuh).
+ * DRAFT, dari daftar harga publik Midtrans (dikutip Nov 2026). Cek lagi di dashboard Midtrans setelah akun aktif, lalu ubah di sini.
+ *   pct     = persen dari total yang dibayar; vatIncl = persen itu sudah termasuk PPN (QRIS, GoPay, ShopeePay)
+ *   flat    = Rupiah per transaksi; PPN 11% ditambahkan ke biayanya (VA, Indomaret, Alfamart)
+ *   snap    = kanal Midtrans Snap yang dibuka untuk cara bayar ini
+ *   needsEnv= cara bayar ini cuma muncul kalau variabel server itu = '1'
+ * Total = harga paket + biaya admin, dibulatkan ke atas per Rp100. Server yang menghitung; angka dari HP tidak dipercaya.
+ * Biaya tarik dana ke rekening (Rp5.000 per penarikan) tidak termasuk; itu per penarikan, bukan per transaksi.
+ */
+export const PAYMENT_VAT_PCT = 11;
+export const ADMIN_ROUND_TO = 100;
+export const PAYMENT_METHODS = [
+  { id: 'qris', name: 'Scan QRIS', mark: 'QR', snap: ['other_qris'], pct: 0.7, vatIncl: true, family: ['qris'] },
+  { id: 'gopay', name: 'GoPay', mark: 'GP', snap: ['gopay'], pct: 2, vatIncl: true, family: ['gopay', 'qris'] },
+  { id: 'shopeepay', name: 'ShopeePay', mark: 'SP', snap: ['shopeepay'], pct: 2, vatIncl: true, family: ['shopeepay', 'qris'] },
+  { id: 'dana', name: 'DANA', mark: 'DA', snap: ['dana'], pct: 1.5, vatIncl: false, needsEnv: 'MIDTRANS_DANA', family: ['dana', 'qris'] },
+  { id: 'va', name: 'Transfer Bank (VA)', mark: 'VA', snap: ['bca_va', 'bni_va', 'bri_va', 'permata_va', 'echannel'], flat: 4000, family: ['bank_transfer', 'echannel', 'permata'] },
+  // Indomaret: beberapa sumber menyebut ada biaya mitra tambahan; naikkan flat-nya kalau di dashboard Midtrans lebih mahal
+  { id: 'indomaret', name: 'Indomaret', mark: 'IM', snap: ['indomaret'], flat: 5000, family: ['cstore'] },
+  { id: 'alfamart', name: 'Alfamart', mark: 'AF', snap: ['alfamart'], flat: 5000, family: ['cstore'] },
+];
+export const findPaymentMethod = (id) => PAYMENT_METHODS.find((m) => m.id === id) || null;
+
+/** Price + admin fee for one pack paid one way. Returns { method, name, price, fee, total } or null. */
+export function topupQuote(price, methodId) {
+  const m = findPaymentMethod(methodId);
+  const base = Math.round(Number(price));
+  if (!m || !Number.isFinite(base) || base <= 0) return null;
+  let total;
+  if (m.flat) {
+    total = base + Math.ceil((m.flat * (100 + PAYMENT_VAT_PCT)) / 100);
+  } else {
+    // percent fee is taken from the gross, so gross it up: total - fee(total) >= price
+    const eff = (m.pct * (m.vatIncl ? 100 : 100 + PAYMENT_VAT_PCT)) / 10000;
+    total = Math.ceil(base / (1 - eff));
+  }
+  total = Math.ceil(total / ADMIN_ROUND_TO) * ADMIN_ROUND_TO;
+  return { method: m.id, name: m.name, price: base, fee: total - base, total };
+}
+
+/**
  * Houses the player can own (Koin only since 4 Des 2026). bx/bz/t pick a sidewalk spot.
  * cash = price in Koin (the in-game money, shown to players as "Koin"), rent = Koin per minute of play.
  */

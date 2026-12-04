@@ -14,6 +14,7 @@ import { testOM } from './test-om.js';
 import { testEmail } from './test-email.js';
 import { testAppearance } from './test-appearance.js';
 import { testCoGM } from './test-cogm.js';
+import { TOPUP_PACKAGES, PAYMENT_METHODS, PAYMENT_VAT_PCT, topupQuote } from '../game/src/catalog.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FAKE_KEY = 'SB-Mid-server-TESTKEY-not-real';
@@ -66,7 +67,7 @@ const mock = http.createServer((req, res) => {
 
 function startServer(port, env) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nh-test-'));
-  const child = spawn(process.execPath, [path.join(HERE, 'index.js')], { env: { ...process.env, PORT: String(port), DATA_DIR: dataDir, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [path.join(HERE, 'index.js')], { env: { ...process.env, PORT: String(port), DATA_DIR: dataDir, TOPUP_ALLOW_NO_METHOD: '1', ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
   child.stdout.on('data', () => {});
   child.stderr.on('data', () => {});
   return { child, dataDir };
@@ -752,6 +753,70 @@ async function testEvents() {
   } finally { s.child.kill(); await sleep(300); }
 }
 
+// v1.4.2 (Bos 5 Des 00:11): player picks a way to pay and pays pack price + admin fee; owner nets the pack price
+async function testAdminFee() {
+  // fee math, every pack x every method
+  let allNet = true; let allRound = true; let allSane = true;
+  for (const pack of TOPUP_PACKAGES) for (const m of PAYMENT_METHODS) {
+    const q = topupQuote(pack.price, m.id);
+    const cost = m.flat ? (m.flat * (100 + PAYMENT_VAT_PCT)) / 100 : q.total * (m.pct * (m.vatIncl ? 100 : 100 + PAYMENT_VAT_PCT)) / 10000;
+    if (!(q.total - cost >= pack.price - 1e-6)) allNet = false;
+    if (q.total % 100 !== 0 || q.fee !== q.total - q.price || q.price !== pack.price) allRound = false;
+    if (q.fee < 0 || q.fee > cost + 100) allSane = false;
+  }
+  ok(allNet, 'admin fee: for every pack and method the owner nets at least the pack price');
+  ok(allRound, 'admin fee: totals rounded up to Rp100, fee = total - price');
+  ok(allSane, 'admin fee: fee is never more than the cost + Rp100 rounding');
+  ok(topupQuote(16000, 'alfamart').total === 21600 && topupQuote(16000, 'indomaret').total === 21600, 'Rp16.000 via Alfamart/Indomaret = Rp21.600 (5.000 + PPN 11%, rounded up)');
+  ok(topupQuote(16000, 'qris').total === 16200 && topupQuote(10000, 'va').total === 14500 && topupQuote(100000, 'gopay').total === 102100, 'QRIS / VA / GoPay totals as in the fee table');
+  ok(topupQuote(16000, 'nope') === null && topupQuote(0, 'qris') === null, 'unknown method / bad price: no quote');
+
+  const port = 18911; const base = `http://127.0.0.1:${port}`;
+  const s = startServer(port, { MIDTRANS_SERVER_KEY: FAKE_KEY, MIDTRANS_SNAP_URL: 'http://127.0.0.1:18901/snap', MIDTRANS_API_URL: 'http://127.0.0.1:18901', NODE_ENV: 'production', ALLOW_GUEST: '1', TOPUP_ALLOW_NO_METHOD: '0' });
+  try {
+    const h = await waitUp(base);
+    ok(Array.isArray(h.methods) && h.methods.some((m) => m.id === 'alfamart') && !h.methods.some((m) => m.id === 'dana'), 'healthz lists the pickable methods (DANA hidden without MIDTRANS_DANA=1)');
+    const tok = (await call(base, 'POST', '/api/guest', { name: 'Pembeli' })).j.token;
+    let r = await call(base, 'POST', '/api/topup', { packageId: 'b160' }, tok);
+    ok(r.status === 400, 'live server: top up without a picked method is refused');
+    r = await call(base, 'POST', '/api/topup', { packageId: 'b160', method: 'dana' }, tok);
+    ok(r.status === 400, 'DANA refused while MIDTRANS_DANA is off');
+    r = await call(base, 'POST', '/api/topup', { packageId: 'b160', method: 'alfamart', total: 16000, fee: 0 }, tok);
+    ok(r.status === 200 && r.j.price === 16000 && r.j.fee === 5600 && r.j.total === 21600 && r.j.method === 'alfamart', `Rp16.000 via Alfamart: server quote 16.000 + 5.600 = 21.600, client total ignored (${r.j.total})`);
+    const sb = lastSnapBody;
+    const sum = sb.item_details.reduce((a, i) => a + i.price * i.quantity, 0);
+    ok(sb.transaction_details.gross_amount === 21600 && sum === 21600 && sb.item_details.length === 2 && /Biaya admin Alfamart/.test(sb.item_details[1].name), 'Snap gross = total, item lines (paket + Biaya admin) add up to it');
+    ok(sb.enabled_payments.length === 1 && sb.enabled_payments[0] === 'alfamart', 'Snap opens only the picked method');
+    const id = r.j.orderId;
+    const note = (oid, gross, code = '200', st = 'settlement', extra = {}) => call(base, 'POST', '/api/midtrans/notification', { order_id: oid, status_code: code, gross_amount: `${gross}.00`, transaction_status: st, signature_key: sha512(`${oid}${code}${gross}.00${FAKE_KEY}`), ...extra });
+    mockState[id].status = 'settlement';
+    r = await note(id, 16000);
+    ok(r.status === 400, 'notification for the pack price only (fee missing) is rejected');
+    r = await note(id, 21600, '200', 'settlement', { payment_type: 'cstore' });
+    let me = (await call(base, 'GET', '/api/me', null, tok)).j.profile;
+    ok(r.status === 200 && me.berlian === 168 && me.spent === 16000, `paid 21.600: 160 + 8 promo (5% of the pack), spent counts the pack price 16.000 not the fee (${me.berlian}, ${me.spent})`);
+    const st = (await call(base, 'GET', `/api/topup/${id}`, null, tok)).j;
+    ok(st.status === 'paid' && st.price === 16000 && st.fee === 5600 && st.total === 21600 && st.method === 'alfamart', 'order keeps price, fee, total and method');
+    r = await call(base, 'POST', '/api/topup', { packageId: 'b1200', method: 'qris' }, tok);
+    ok(r.j.total === 100800 && lastSnapBody.enabled_payments.join() === 'other_qris', 'Rp100.000 via QRIS = 100.800, only QRIS opened');
+    const id2 = r.j.orderId;
+    mockState[id2].status = 'settlement';
+    await note(id2, 100800, '200', 'settlement', { payment_type: 'gopay' });
+    me = (await call(base, 'GET', '/api/me', null, tok)).j.profile;
+    ok(me.berlian === 168 + 1200 + 60 && me.spent === 116000 && me.title === 'elite', `regular bonus +5% from the pack price, Rp116.000 -> Elite; paid via another QR wallet still credits (${me.berlian}, ${me.spent})`);
+    r = await call(base, 'POST', '/api/topup', { packageId: 'b100', method: 'va' }, tok);
+    ok(r.j.total === 14500 && ['bca_va', 'bni_va', 'bri_va', 'permata_va', 'echannel'].every((x) => lastSnapBody.enabled_payments.includes(x)) && lastSnapBody.enabled_payments.length === 5, 'Transfer Bank (VA): Rp10.000 -> 14.500, bank VA list only');
+  } finally { s.child.kill(); await sleep(300); }
+  const port2 = 18912; const base2 = `http://127.0.0.1:${port2}`;
+  const s2 = startServer(port2, { MIDTRANS_SERVER_KEY: FAKE_KEY, MIDTRANS_SNAP_URL: 'http://127.0.0.1:18901/snap', MIDTRANS_API_URL: 'http://127.0.0.1:18901', NODE_ENV: 'production', ALLOW_GUEST: '1', TOPUP_ALLOW_NO_METHOD: '0', MIDTRANS_DANA: '1' });
+  try {
+    const h = await waitUp(base2);
+    const tok = (await call(base2, 'POST', '/api/guest', { name: 'Dana' })).j.token;
+    const r = await call(base2, 'POST', '/api/topup', { packageId: 'b550', method: 'dana' }, tok);
+    ok(h.methods.some((m) => m.id === 'dana') && r.status === 200 && r.j.total === topupQuote(50000, 'dana').total && lastSnapBody.enabled_payments.join() === 'dana', `MIDTRANS_DANA=1: DANA pickable, 1.5% + PPN (${r.j.total})`);
+  } finally { s2.child.kill(); await sleep(300); }
+}
+
 try {
   await testEmail(ok, { call, waitUp, googleToken, CLIENT_ID });
   await testAppearance(ok, { call, waitUp, startServer });
@@ -764,6 +829,7 @@ try {
   await testGoogle();
   await testProductionNoKey();
   await testMidtrans();
+  await testAdminFee();
   await testDemoAndRooms();
 } catch (e) { console.error(e); failures += 1; }
 mock.close();

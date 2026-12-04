@@ -360,6 +360,7 @@ export class Online {
       this.available = !!j.online;
       this.topupMode = j.topup;
       this.payments = Array.isArray(j.payments) ? j.payments : [];
+      this.methods = Array.isArray(j.methods) ? j.methods.map((m) => m.id) : null;
       this.loginMode = j.login || 'guest';
       this.probed = true;
       this.googleClientId = j.googleClientId || null;
@@ -735,8 +736,8 @@ export class Online {
     return this.request('POST', '/api/buy', { itemId, currency, cash: Math.floor(this.game.money) });
   }
 
-  async topup(packageId) {
-    return this.request('POST', '/api/topup', { packageId });
+  async topup(packageId, method) {
+    return this.request('POST', '/api/topup', { packageId, method });
   }
 
   async demoConfirm(orderId) {
