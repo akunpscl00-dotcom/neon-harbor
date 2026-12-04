@@ -313,6 +313,7 @@ export class Online {
       this.loginMode = j.login || 'guest';
       this.probed = true;
       this.googleClientId = j.googleClientId || null;
+      this.emailMode = j.email === 'on' ? 'on' : 'off';
       this.maintenance = j.maintenance || { on: false, active: false };
     } catch {
       this.available = false;
@@ -382,6 +383,28 @@ export class Online {
     return j;
   }
 
+  /** Use a login reply: keep the token on this phone and take the profile. */
+  adopt(j) {
+    this.token = j.token;
+    try { localStorage.setItem(TOKEN_KEY, j.token); } catch { /* */ }
+    this.setProfile(j.profile);
+    return j;
+  }
+
+  // ---- Daftar dengan Email (OTP) ----
+  async emailCall(url, body) {
+    const r = await fetch(this.base + url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (j.maintenance) this.maintenance = j.maintenance;
+    if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status, ...j, maintenance: j.maintenance || null });
+    return j;
+  }
+  emailRegister(email, name, password) { return this.emailCall('/api/email/register', { email, name, password }); }
+  emailResend(email) { return this.emailCall('/api/email/resend', { email }); }
+  emailReset(email) { return this.emailCall('/api/email/reset', { email }); }
+  async emailVerify(email, code, password) { return this.adopt(await this.emailCall('/api/email/verify', { email, code, ...(password ? { password } : {}) })); }
+  async loginEmail(email, password) { return this.adopt(await this.emailCall('/api/login/email', { email, password })); }
+
   async logout() {
     this.disconnect();
     try { if (this.token) await this.request('POST', '/api/logout', {}); } catch { /* already gone */ }
@@ -406,7 +429,7 @@ export class Online {
   }
 
   async login(name) {
-    if (this.loginMode !== 'guest') throw new Error(this.loginMode === 'google' ? 'Masuk dengan Google dulu' : 'Login belum diaktifkan');
+    if (this.loginMode !== 'guest') throw new Error(this.loginMode === 'google' ? 'Masuk atau Daftar dulu' : 'Login belum diaktifkan');
     if (this.token && this.profile) {
       if (name && name !== this.profile.name) await this.request('POST', '/api/name', { name });
       return this.profile;

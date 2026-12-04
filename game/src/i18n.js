@@ -104,7 +104,7 @@ const ID = {
   'Fists': 'Pukulan',
   // ---- menus ----
   'Continue': 'Lanjutkan',
-  'New Game': 'Game Baru',
+  'New Game': 'Permainan Baru',
   'Controls': 'Kontrol',
   'Credits': 'Kredit',
   'Back': 'Kembali',

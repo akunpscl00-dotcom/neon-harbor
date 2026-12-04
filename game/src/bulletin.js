@@ -6,6 +6,11 @@ export const BULLETIN = [
     date: '2026-12-04',
     title: 'Misi Online 50 Level & Wilayah Geng',
     changes: [
+      'Menu utama: pilihan Bahasa Indonesia / English sekarang ada di pojok kanan atas layar judul (dan di daftar menu). Bawaannya Bahasa Indonesia, pilihanmu disimpan di HP ini.',
+      'Semua tulisan menu sudah bahasa Indonesia: Lanjutkan, Permainan Baru, Main Online, Info Pembaruan, Kontrol, Kredit, menu jeda, toko dan layar login.',
+      'Pemain baru: tombol "Daftar Baru" di menu utama. Pilih Daftar dengan Google atau Daftar dengan Email. Daftar pakai email: isi email, nama dan password (minimal 8 karakter), lalu masukkan kode OTP 6 digit yang dikirim ke email (berlaku 10 menit, bisa kirim ulang tiap 60 detik).',
+      'Sudah punya akun? Pilih "Masuk": pakai Google, atau email + password. Lupa password? Reset pakai kode OTP dari email.',
+      'Email yang sama dengan akun Google-mu otomatis jadi satu akun (Berlian, rumah dan gelar tidak dobel). Main offline tetap bisa tanpa akun.',
       'Misi Online: 50 misi berantai khusus Main Online (login Google). Kerjakan berurutan dari 1 sampai 50, makin tinggi makin susah. Progres disimpan di server, jadi aman walau ganti HP. Buka di tab Kerja & Misi ("Misi Online: Level X/50").',
       'Isi misinya campur: kerjaan (pelayan, valet, taksi, ambulans, ojek) dengan waktu makin mepet dan pesanan makin banyak, Rampok Bank mulai level 10 (brankas makin lama, kabur makin jauh, polisi makin galak), lawan geng saingan NPC di taman (bisa kapan saja, tidak perlu nunggu jam Perang Geng), hajar preman, kabur dari polisi bintang sekian, dan misi kombo di level atas.',
       'Hadiah misi = 2x Koin aktivitas yang sama tanpa misi, plus bonus di level 10, 20, 30, 40 dan 50. Gagal atau waktu habis? Ulangi kapan saja tanpa denda.',

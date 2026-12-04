@@ -33,10 +33,10 @@ await sleep(1500);
 const shot = async (name) => { await page.screenshot({ path: `${outDir}/${name}.png` }); console.log(`shot ${name}`); };
 
 const titles = await page.$$eval('#title-menu button', (b) => b.map((x) => x.textContent));
-ok(titles.includes('Game Baru') && titles.some((x) => x.startsWith('Bahasa: Indonesia')), `title menu Indonesian by default: ${titles.join(' | ')}`);
+ok(titles.includes('Permainan Baru') && titles.some((x) => x.startsWith('Bahasa: Indonesia')), `title menu Indonesian by default: ${titles.join(' | ')}`);
 await shot('p3-lang-1-title-default-indonesia');
 
-await page.locator('#title-menu button', { hasText: 'Game Baru' }).click();
+await page.locator('#title-menu button', { hasText: 'Permainan Baru' }).click();
 await page.waitForFunction(() => window.neonHarbor.mode === 'play', null, { timeout: 60000 });
 // New Game starts mission 1: wait for Nico's first line
 await page.waitForFunction(() => document.getElementById('hud-subtitle').textContent.includes('Tiga tahun'), null, { timeout: 30000 });

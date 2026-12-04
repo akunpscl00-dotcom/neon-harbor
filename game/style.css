@@ -282,3 +282,23 @@ html.touch .gelar-prog small { font-size: 11px; }
 .gm-panel.report { border-color: #ffb703; background: #2a1a00dd; margin-bottom: 8px; }
 .gm-panel.mod { border-color: #ff3b3b; }
 #chat-log .geng { color: #9fd8ff; } #chat-log .geng b { color: #38b6ff; }
+
+/* account: Daftar Baru / Masuk / Email + OTP (1.4.0) */
+#title-lang { position: absolute; top: 14px; right: 14px; z-index: 5; display: flex; align-items: center; gap: 0; pointer-events: auto; font-family: var(--font); background: rgba(20, 10, 34, 0.85); border: 2px solid var(--gold); border-radius: 999px; padding: 3px; }
+#title-lang span { color: #ffffffcc; font-size: 14px; padding: 0 10px 0 8px; letter-spacing: 1px; }
+#title-lang button { pointer-events: auto; font-family: var(--font); font-size: 15px; padding: 6px 14px; border: 0; border-radius: 999px; background: transparent; color: var(--ink); cursor: pointer; }
+#title-lang button.on { background: var(--gold); color: #1a0b24; font-weight: bold; }
+html.touch #title-lang { top: 8px; right: 8px; } html.touch #title-lang button { font-size: 13px; padding: 5px 10px; }
+#login input:not([type=checkbox]) { display: block; width: 100%; box-sizing: border-box; margin: 8px 0; font-size: 17px; padding: 10px 12px; border-radius: 6px; border: 2px solid #fff3; background: rgba(20, 10, 34, 0.95); color: var(--ink); font-family: var(--font); }
+#login input:focus { outline: none; border-color: var(--gold); }
+#login .acc-big { display: block; width: 100%; text-align: center; margin: 10px 0 4px; border-color: var(--gold); color: var(--gold); }
+#login .acc-big:disabled { opacity: 0.4; cursor: default; }
+#login button.link { background: none; border: 0; color: #9fe8ff; font-size: 15px; padding: 6px; text-decoration: underline; letter-spacing: 0; display: block; margin: 4px auto; text-align: center; }
+#login button.link:disabled { color: #ffffff77; text-decoration: none; }
+#login .acc-or { display: flex; align-items: center; gap: 8px; margin: 12px 0 4px; color: #ffffff99; font-size: 13px; }
+#login .acc-or::before, #login .acc-or::after { content: ''; flex: 1; height: 1px; background: #fff3; }
+#login .otp-boxes { display: flex; justify-content: center; gap: 8px; margin: 14px 0; }
+#login .otp-boxes input.otp { width: 44px; height: 54px; margin: 0; padding: 0; text-align: center; font-size: 26px; font-weight: bold; border-color: #4ff3ff88; }
+#login .otp-boxes input.otp:focus { border-color: var(--gold); box-shadow: 0 0 8px #ffd23f88; }
+@media (max-width: 420px) { #login .otp-boxes { gap: 5px; } #login .otp-boxes input.otp { width: 38px; height: 48px; font-size: 22px; } }
+#login .note.err { color: #ff8a8a; }

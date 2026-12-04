@@ -10,6 +10,7 @@ import { play, volume, setVolumes } from './audio.js';
 import { STORY } from './missions.js';
 import { t, tr, getLang, toggleLang, LANGS } from './i18n.js';
 import { menuPhase2, PHASE2_TABS, PHASE2_TITLES } from './menu2.js';
+import { showAccount } from './account.js';
 
 const $ = (id) => document.getElementById(id);
 /** "500 Koin + 5 Berlian" for an event reward. */
@@ -56,14 +57,20 @@ export class Menu {
   // ---- title ----
   showTitle() {
     $('title').classList.remove('hidden');
+    const on = this.game.online;
+    const needAccount = on && on.available && on.loginMode === 'google' && !on.loggedIn;
     const items = [
       [t('Continue'), () => this.game.continueGame(), !hasSave()],
       [t('New Game'), () => this.game.newGame(), false],
       [this.onlineLabel(), () => this.goOnline(), false],
-      ...(this.game.online && this.game.online.loginMode === 'google' && this.game.online.loggedIn
-        ? [[`Keluar akun (${this.game.online.profile.name})`, () => this.logout(), false]] : []),
-      ['Info Pembaruan', () => this.openBulletin(), false],
-      ['Syarat & Kebijakan', () => window.open('legal/syarat.html', '_blank', 'noopener'), false],
+      ...(needAccount ? [
+        [tr('Sign Up (new player)', 'Daftar Baru (pemain baru)'), () => this.showLogin(null, 'register'), false],
+        [tr('Log In', 'Masuk'), () => this.showLogin(null, 'login'), false],
+      ] : []),
+      ...(on && on.loginMode === 'google' && on.loggedIn
+        ? [[tr(`Log out (${on.profile.name})`, `Keluar akun (${on.profile.name})`), () => this.logout(), false]] : []),
+      [tr('Patch Notes', 'Info Pembaruan'), () => this.openBulletin(), false],
+      [tr('Terms & Policies', 'Syarat & Kebijakan'), () => window.open('legal/syarat.html', '_blank', 'noopener'), false],
       [t('Controls'), () => this.openInfo('controls'), false],
       [t('Credits'), () => this.openInfo('credits'), false],
       [this.langLabel(), () => { toggleLang(); this.showTitle(); this.titleIndex = this.titleButtons.length - 1; this.markTitle(); }, false],
@@ -83,10 +90,29 @@ export class Menu {
     this.markTitle();
     this.accountLine();
     this.maintLine();
+    this.langPill();
+  }
+
+  /** Always-visible language switch at the top of the title screen: [Indonesia | English]. */
+  langPill() {
+    let el = $('title-lang');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'title-lang';
+      $('title').prepend(el);
+    }
+    const cur = getLang();
+    el.innerHTML = `<span>${tr('Language', 'Bahasa')}</span><button data-l="id" class="${cur === 'id' ? 'on' : ''}">Indonesia</button><button data-l="en" class="${cur === 'en' ? 'on' : ''}">English</button>`;
+    el.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
+      if (b.dataset.l === getLang()) return;
+      play('click');
+      toggleLang();
+      this.showTitle();
+    }));
   }
 
   /** A strip on the title screen while the server is in maintenance (offline play stays open). */
-  langLabel() { return getLang() === 'en' ? `Language: ${LANGS.en} (ganti ke Indonesia)` : `Bahasa: ${LANGS.id} (switch to English)`; }
+  langLabel() { return getLang() === 'en' ? `Language: ${LANGS.en}  >  Indonesia` : `Bahasa: ${LANGS.id}  >  English`; }
 
   maintLine() {
     let el = $('title-maint');
@@ -135,7 +161,7 @@ export class Menu {
     const on = this.game.online;
     if (!on || !on.profile) { el.classList.add('hidden'); return; }
     el.classList.remove('hidden');
-    el.append(document.createTextNode('Akun: '));
+    el.append(document.createTextNode(tr('Account: ', 'Akun: ')));
     const b = document.createElement('b');
     b.textContent = on.profile.name;
     el.append(b);
@@ -145,10 +171,10 @@ export class Menu {
 
   onlineLabel() {
     const on = this.game.online;
-    if (!on) return 'Main Online';
+    if (!on) return tr('Play Online', 'Main Online');
     if (on.connected) return `Online: ${on.profile.name}`;
-    if (!on.available) return on.loginMode === 'off' && on.probed ? 'Main Online (login belum aktif)' : 'Main Online (server tidak ada)';
-    return on.loginMode === 'google' && !on.loggedIn ? 'Main Online (masuk Google)' : 'Main Online';
+    if (!on.available) return on.loginMode === 'off' && on.probed ? tr('Play Online (login not active)', 'Main Online (login belum aktif)') : tr('Play Online (no server)', 'Main Online (server tidak ada)');
+    return on.loginMode === 'google' && !on.loggedIn ? tr('Play Online (log in / sign up)', 'Main Online (masuk / daftar)') : tr('Play Online', 'Main Online');
   }
 
   async goOnline() {
@@ -157,7 +183,7 @@ export class Menu {
     await on.ready;
     if (!on.available) { await on.probe(); }
     if (!on.available) {
-      if (on.loginMode === 'off' && on.probed) window.alert('Login belum diaktifkan di server ini. Main offline dulu ya.');
+      if (on.loginMode === 'off' && on.probed) window.alert(tr('Login is not active on this server yet. Play offline for now.', 'Login belum diaktifkan di server ini. Main offline dulu ya.'));
       this.showTitle();
       return;
     }
@@ -177,7 +203,7 @@ export class Menu {
     }
     let name = on.profile ? on.profile.name : '';
     if (!on.profile) {
-      name = (window.prompt('Nama kamu di kota (maks 16 huruf):', '') || '').trim();
+      name = (window.prompt(tr('Your name in the city (max 16 letters):', 'Nama kamu di kota (maks 16 huruf):'), '') || '').trim();
     }
     try {
       await on.login(name);
@@ -186,68 +212,16 @@ export class Menu {
       this.bulletinOnce();
     } catch (e) {
       if (e.maintenance && e.maintenance.active) { this.showMaintenance(); return; }
-      window.alert(`Gagal online: ${e.message}`);
+      window.alert(`${tr('Could not go online', 'Gagal online')}: ${e.message}`);
       return;
     }
     if (hasSave()) g.continueGame(); else g.newGame();
   }
 
-  // ---- Google login panel ----
-  async showLogin(after) {
+  // ---- account panel (Daftar Baru / Masuk: Google or Email + OTP) ----
+  showLogin(after, mode) {
     const on = this.game.online;
-    let box = $('login');
-    if (!box) {
-      box = document.createElement('div');
-      box.id = 'login';
-      box.className = 'screen';
-      document.body.appendChild(box);
-    }
-    box.classList.remove('hidden');
-    box.innerHTML = `<div class="panel login-panel">
-      <div class="panel-head">Masuk dulu</div>
-      <p>Main Online, Berlian, rumah premium dan Top Up butuh akun. Masuk pakai akun Google, nggak perlu bikin password baru.</p>
-      <div class="login-label">Masuk dengan Google</div>
-      <div id="login-google"><p class="note">Memuat tombol Google...</p></div>
-      <label id="login-link" class="hidden"><input type="checkbox" id="login-link-cb" checked> <span></span></label>
-      <p class="note" id="login-msg"></p>
-      <button id="login-close">Nanti aja, main offline</button>
-      <p class="note small">Kami cuma simpan nama dan email Google-mu buat akun game. Main offline tetap bisa tanpa login.</p>
-    </div>`;
-    const close = () => box.classList.add('hidden');
-    $('login-close').addEventListener('click', () => { play('click'); close(); this.showTitle(); });
-    const msg = (t) => { $('login-msg').textContent = t; };
-    const guest = await on.guestInfo();
-    if (guest && (guest.berlian || guest.houses || guest.permanent)) {
-      const l = $('login-link');
-      l.classList.remove('hidden');
-      l.querySelector('span').textContent = `Bawa progres akun tamu "${guest.name}" (${guest.berlian} Berlian, ${guest.houses} rumah) ke akun Google ini. Cuma bisa sekali.`;
-    }
-    try {
-      const google = await on.loadGoogle();
-      google.accounts.id.initialize({
-        client_id: on.googleClientId,
-        ux_mode: 'popup',
-        auto_select: false,
-        callback: async (resp) => {
-          msg('Masuk...');
-          try {
-            const link = !$('login-link').classList.contains('hidden') && $('login-link-cb').checked;
-            const j = await on.loginGoogle(resp.credential, link);
-            play('cash');
-            close();
-            if (j.linked) this.game.hud.feed('Progres akun tamu sudah pindah ke akun Google');
-            this.showTitle();
-            if (after) after();
-          } catch (e) { play('fail'); if (e.maintenance && e.maintenance.active) { close(); this.showMaintenance(); } else msg(e.message); }
-        },
-      });
-      const slot = $('login-google');
-      slot.innerHTML = '';
-      google.accounts.id.renderButton(slot, { theme: 'filled_black', size: 'large', shape: 'pill', text: 'signin_with', locale: 'id', width: 260 });
-    } catch (e) {
-      $('login-google').innerHTML = '';
-      msg(e.message);
-    }
+    return showAccount(this, after, mode || (on && on.emailMode === 'on' ? 'register' : 'login'));
   }
 
   async logout() {
@@ -494,7 +468,7 @@ export class Menu {
     const p = document.createElement('p');
     p.className = 'note';
     p.textContent = !on.available ? (on.loginMode === 'off' && on.probed ? 'Login belum diaktifkan di server ini. Berlian & Top Up belum bisa dipakai.' : 'Berlian & Top Up butuh server online. Sekarang lagi main offline.')
-      : on.loginMode === 'google' ? 'Masuk dengan Google dulu (menu awal > Main Online) biar bisa pakai Berlian & Top Up.'
+      : on.loginMode === 'google' ? tr('Log in or sign up first (title menu > Masuk / Daftar Baru) to use Berlian & Top Up.', 'Masuk atau Daftar dulu (menu awal > Masuk / Daftar Baru) biar bisa pakai Berlian & Top Up.')
         : 'Masuk "Main Online" dulu dari menu awal biar bisa pakai Berlian.';
     body.appendChild(p);
     return true;
