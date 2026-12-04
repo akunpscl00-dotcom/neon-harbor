@@ -464,3 +464,4 @@ html.touch .guide .g-foot { margin-top: 6px; }
 .pay-sum div { display: flex; justify-content: space-between; gap: 10px; padding: 2px 0; }
 .pay-sum .tot { border-top: 1px solid #ffffff33; margin-top: 4px; padding-top: 6px; font-size: 16px; color: #4ff3ff; }
 .pay-sum small { display: block; opacity: 0.8; margin-top: 4px; }
+.pay-opt, .pay-opt * { letter-spacing: normal; text-transform: none; } .pay-opt { min-width: 0; font-size: 13px; line-height: 1.25; } .pay-opt .pay { font-size: 14px; overflow-wrap: anywhere; } .pay-opt small { font-size: 12px; }
