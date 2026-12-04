@@ -20,7 +20,7 @@ const DELAY_MS = 120; // remote players are drawn slightly in the past so motion
 function serverBase() {
   const q = new URLSearchParams(location.search).get('server');
   if (q) { try { localStorage.setItem(SERVER_KEY, q); } catch { /* */ } return q.replace(/\/$/, ''); }
-  try { const s = localStorage.getItem(SERVER_PICK_KEY); if (s) return s; } catch { /* */ }
+  try { const s = localStorage.getItem(SERVER_KEY); if (s && /^https?:\/\//.test(s)) return s.replace(/\/$/, ''); } catch { /* */ }
   return location.origin;
 }
 
@@ -362,7 +362,7 @@ export class Online {
   async probe() {
     try {
       const ctl = new AbortController();
-      const t = setTimeout(() => ctl.abort(), 3000);
+      const t = setTimeout(() => ctl.abort(), 8000);
       const r = await fetch(`${this.base}/api/health`, { signal: ctl.signal });
       clearTimeout(t);
       const j = await r.json();
@@ -377,6 +377,9 @@ export class Online {
       this.maintenance = j.maintenance || { on: false, active: false };
     } catch {
       this.available = false;
+      // server slow/asleep: try again a few times instead of staying on "server tidak ada"
+      this.probeTries = (this.probeTries || 0) + 1;
+      if (this.probeTries <= 6) setTimeout(() => { if (!this.available) this.ready = this.probe(); }, 4000);
     }
     if (this.available && this.token) {
       try { await this.request('GET', '/api/me'); } catch (e) {
