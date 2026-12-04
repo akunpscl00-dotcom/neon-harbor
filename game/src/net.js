@@ -596,7 +596,7 @@ export class Online {
   async setMaintenance(on, minutes = 5, message = '') { const j = await this.request('POST', '/api/maintenance', { on, minutes, message, durationMin: 30 }); this.maintenance = j.maintenance; return j; }
   async buyCostume(id) { return this.request('POST', '/api/costume/buy', { id }); }
   async wearCostume(id) { return this.request('POST', '/api/costume/wear', { id }); }
-  async buySkin(id) { return this.request('POST', '/api/skin/buy', { id }); }
+  async buySkin(id) { return this.request('POST', '/api/skin/buy', { id, currency: 'berlian' }); }
   async wearSkin(weapon, id) { return this.request('POST', '/api/skin/wear', { weapon, id }); }
 
   sendChat(text) {
@@ -611,8 +611,9 @@ export class Online {
   pvpTargets() { return this.connected ? [...this.remotes.values()].map((r) => r.body).filter((b) => b.group.visible) : []; }
   pvpHit(id, weapon, dmg) {
     const now = Date.now();
-    if (now - (this.lastHit || 0) < 60) return; // the server caps fire rate too
-    this.lastHit = now;
+    this.lastHit = this.lastHit || {};
+    if (now - (this.lastHit[id] || 0) < 60) return; // per target (a blast can hit several); the server caps fire rate too
+    this.lastHit[id] = now;
     this.wsSend({ t: 'hit', id, w: weapon, dmg: Math.round(dmg) });
   }
   report(id, reason, note = '') { this.wsSend({ t: 'report', id, reason, note }); }

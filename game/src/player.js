@@ -9,6 +9,11 @@ import { play, cycleRadio } from './audio.js';
 const eye = new THREE.Vector3();
 const dir = new THREE.Vector3();
 const muzzle = new THREE.Vector3();
+const bodyPos = new THREE.Vector3();
+const vel = new THREE.Vector3();
+const arcPts = new Float32Array(41 * 3);
+/** Reload sound per weapon (audio.js), timed to the animation. */
+const RELOAD_SOUND = { pistol: 'reload_pistol', uzi: 'reload_uzi', ak47: 'reload_ak47', shotgun: 'reload_shotgun', sniper: 'reload_sniper', bazooka: 'reload_bazooka', grenade: 'reload_grenade' };
 
 export class Player {
   constructor(game, x, z) {
@@ -23,6 +28,9 @@ export class Player {
     this.weapon = 'fists';
     this.mag = 0;
     this.reload = 0;
+    this.reloadDur = 1;
+    this.bloom = 0; // extra spread from sustained fire, recovers when the trigger rests
+    this.sinceShot = 9;
     this.cooldown = -1;
     this.hurtFlash = 0;
     this.enterTarget = null;
@@ -45,6 +53,9 @@ export class Player {
     this.weapon = id;
     const w = WEAPONS[id];
     this.mag = w.mag ? Math.min(w.mag, this.ammo[id]) : 0;
+    this.reload = 0;
+    this.bloom = 0;
+    this.body.setReload(null);
     this.body.setArmed(!w.melee, id, this.game.online ? this.game.online.skinFor(id) : null);
     play('click');
   }
@@ -206,7 +217,10 @@ export class Player {
       b.heading += Math.atan2(Math.sin(want - b.heading), Math.cos(want - b.heading)) * Math.min(1, dt * 12);
     }
     b.aiming = aiming && !melee;
-    b.scope = b.aiming && !!WEAPONS[this.weapon].scope && getMouse().right;
+    b.scope = b.aiming && !!WEAPONS[this.weapon].scope && getMouse().right && this.reload <= 0;
+    // the weapon follows where the camera looks (last frame's view)
+    cam.camera.getWorldDirection(dir);
+    b.aimPitch = Math.max(-0.7, Math.min(0.8, Math.asin(Math.max(-1, Math.min(1, dir.y)))));
     // gravity and jumping
     if (wasPressed('Space') && b.y <= 0.001) b.vy = 5.2;
     b.vy -= 14 * dt;
@@ -217,46 +231,99 @@ export class Player {
     b.sync();
   }
 
+  /** Start a reload (sound + animation) if there are rounds left to load. */
+  startReload() {
+    const w = WEAPONS[this.weapon];
+    if (!w.mag || this.reload > 0 || this.gm || this.ammo[this.weapon] <= this.mag || this.mag >= w.mag) return false;
+    this.reloadDur = w.reload ?? 1.2;
+    this.reload = this.reloadDur;
+    play(RELOAD_SOUND[this.weapon] || 'click');
+    return true;
+  }
+
+  /** Current spread cone in radians (base + bloom; aiming tightens, moving or jumping widens). */
+  spread() {
+    const w = WEAPONS[this.weapon];
+    const b = this.body;
+    if (w.scope) return b.scope ? w.spread : w.hipSpread ?? 0.05;
+    let s = (w.spread ?? 0.01) + this.bloom;
+    if (b.aiming) s *= 0.75;
+    if (!this.vehicle && b.speed > 1) s *= 1 + Math.min(1, b.speed / PLAYER.run) * 0.8;
+    if (b.y > 0.05) s *= 1.8;
+    if (this.vehicle) s *= 1.5;
+    return Math.min(w.spreadMax ?? s, s) + (b.y > 0.05 ? 0.02 : 0);
+  }
+
   updateWeapon(dt, cam, mouse) {
     const w = WEAPONS[this.weapon];
     const b = this.body;
+    const g = this.game;
+    this.sinceShot += dt;
+    if (this.sinceShot > 0.12) this.bloom = Math.max(0, this.bloom - dt * ((w.spreadMax ?? 0.05) * 2.2));
+    // grenade arc preview while aiming the throw
+    if (this.weapon === 'grenade' && b.aiming && !this.vehicle && this.reload <= 0 && this.ammo.grenade > 0) {
+      cam.camera.getWorldDirection(dir);
+      b.armR.getWorldPosition(muzzle);
+      muzzle.y += 0.5;
+      const n = g.combat.predictArc(muzzle, g.combat.throwVelocity(dir, vel), arcPts, 40);
+      g.effects.showArc(arcPts, n);
+    } else g.effects.showArc(arcPts, 0);
     if (this.reload > 0) {
       this.reload -= dt;
-      if (this.reload <= 0) this.mag = Math.min(w.mag, this.ammo[this.weapon]);
+      b.setReload(Math.min(1, 1 - this.reload / this.reloadDur));
+      if (this.reload <= 0) {
+        this.reload = 0;
+        this.mag = Math.min(w.mag, this.ammo[this.weapon]);
+        b.setReload(null);
+      }
       return;
     }
-    if (!this.vehicle && wasPressed('KeyR') && w.mag && this.mag < w.mag && this.ammo[this.weapon] > this.mag) { this.reload = 1.2; play('click'); return; }
-    const wants = w.rate < 0.2 ? mouse.left : mouse.clicked || mouse.left;
+    if (!this.vehicle && wasPressed('KeyR') && w.mag && this.mag < w.mag && this.ammo[this.weapon] > this.mag) { this.startReload(); return; }
+    const wants = mouse.clicked || mouse.left;
     if (!wants || this.cooldown > 0) return;
     if (this.vehicle && (w.melee || w.blast || w.scope || this.weapon === 'shotgun')) return;
     this.cooldown = w.rate;
     if (w.melee) {
-      b.armR.rotation.x = -Math.PI / 2;
       this.game.combat.melee(b, true, this.weapon);
       return;
     }
     if (this.mag <= 0) {
-      if (this.ammo[this.weapon] > 0) this.reload = 1.2; else play('empty');
+      if (this.ammo[this.weapon] > 0) this.startReload(); else play('empty');
       return;
     }
     if (!this.gm) { this.mag -= 1; this.ammo[this.weapon] -= 1; } // GM: unlimited ammo, no reloads
+    this.sinceShot = 0;
     cam.camera.getWorldPosition(eye);
     cam.camera.getWorldDirection(dir);
     // start the ray at the player so nothing between the camera and Nico is hit
-    const skip = eye.distanceTo(new THREE.Vector3(b.x, 1.5, b.z));
+    const skip = eye.distanceTo(bodyPos.set(b.x, 1.5, b.z));
     eye.addScaledVector(dir, skip * 0.9);
     const hx = this.vehicle ? this.vehicle.x : b.x;
     const hz = this.vehicle ? this.vehicle.z : b.z;
     muzzle.set(hx + Math.sin(b.heading) * 0.7 + Math.cos(b.heading) * -0.37, this.vehicle ? 1.6 : 1.5, hz + Math.cos(b.heading) * 0.7 - Math.sin(b.heading) * -0.37);
-    if (w.blast) {
-      // Granat is thrown and goes off where it lands, the Basoka rocket where it hits
-      this.game.combat.launch(b, this.weapon, eye, dir, muzzle);
-      if (this.ammo[this.weapon] <= 0 && !this.gm) { this.owned.delete('grenade'); if (this.weapon === 'grenade') this.selectWeapon('fists'); }
-      cam.kick += 0.08;
+    if (!this.vehicle && b.wModel) b.muzzleWorld(muzzle);
+    const recoil = (w.recoil ?? 0.02) * (b.aiming ? 0.75 : 1);
+    if (w.throw) {
+      // Granat: thrown in an arc from the hand, bounces, goes off when the fuse runs out
+      b.armR.getWorldPosition(muzzle);
+      muzzle.y += 0.5;
+      g.combat.throwGrenade(b, muzzle, g.combat.throwVelocity(dir, vel), true);
+      g.police.crime('gunfire', b.x, b.z);
+      if (this.ammo.grenade <= 0 && !this.gm) { this.owned.delete('grenade'); this.selectWeapon('fists'); } else if (!this.gm) { this.mag = 0; this.startReload(); } else { b.setReload(0); b.setReload(null); }
       return;
     }
-    const hit = this.game.combat.shoot(b, this.weapon, eye, dir, muzzle, true);
-    if (hit) this.game.hud.hitMarker();
-    cam.kick += w.pellets ? 0.05 : 0.015;
+    if (w.blast) {
+      // Basoka: a real rocket with a smoke trail, splash damage where it hits
+      g.combat.fireRocket(b, muzzle, dir, true);
+      cam.addRecoil(recoil);
+      g.effects.shake = Math.max(g.effects.shake, 0.25);
+      if (this.gm) { b.setReload(0); b.setReload(null); } else if (this.mag <= 0 && this.ammo.bazooka > 0) this.startReload();
+      return;
+    }
+    const hit = g.combat.shoot(b, this.weapon, eye, dir, muzzle, true, 1, this.spread());
+    if (hit) g.hud.hitMarker(g.combat.lastHead);
+    this.bloom = Math.min((w.spreadMax ?? 0.05) - (w.spread ?? 0), this.bloom + (w.bloom ?? 0));
+    cam.addRecoil(recoil);
+    if (this.mag <= 0 && this.ammo[this.weapon] > 0) this.startReload();
   }
 }

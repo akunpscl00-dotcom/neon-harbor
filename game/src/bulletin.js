@@ -2,6 +2,18 @@
 // (and any time from the title screen). Add a new entry on top for every update.
 export const BULLETIN = [
   {
+    version: '1.4.1',
+    date: '2026-12-04',
+    title: 'Pilih Karakter, Panduan Misi & Senjata Baru',
+    changes: [
+      'Senjata makin realistis: model baru dipegang dua tangan, magasin + isi ulang kelihatan (tombol R), recoil, peluru nyebar kalau nembak terus, kilatan moncong, selongsong, jejak peluru & bekas tembakan di tembok.',
+      'Damage berkurang kalau jauh, headshot lebih sakit, Shotgun 8 butir, Sniper bisa bidik teropong (klik kanan / tombol Bidik), Granat dilempar melengkung & mantul, Basoka nembak roket berasap.',
+      'Skin buat SEMUA senjata (Pukulan, Granat juga): 7 gaya Neon, Kamo, Karbon, Es Kristal, Emas, Galaksi, Naga. Cuma bisa dibeli pakai Berlian, ada preview 3D di Toko Berlian > Skin Senjata.',
+      'Skin Naga (paling top): sisik naga bergerak, aura bara, tembakan & peluru api, efek semburan naga waktu kill. Galaksi: bintang berkilau + peluru ungu. Semua skin cuma tampilan, damage tetap sama.',
+      'Pengaturan baru "Efek senjata: Tinggi/Rendah" — pilih Rendah kalau HP berat (aura & partikel tambahan mati).',
+    ],
+  },
+  {
     version: '1.4.0',
     date: '2026-12-04',
     title: 'Misi Online 50 Level & Wilayah Geng',

@@ -6,7 +6,7 @@
 //   garasi      car mods (paint, velg, neon, mesin) per car, visible to others
 //   teman, geng friend requests, online status, geng (max 20), geng chat, join a friend's room
 import crypto from 'node:crypto';
-import { WEAPONS } from '../game/src/config.js';
+import { WEAPONS, maxHit } from '../game/src/config.js';
 import { findPremium, GARAGE_MODS, findMod, modCurrency } from '../game/src/catalog.js';
 import { JOBS, HEIST, KILL_REWARDS, PVP, SPOTS, TRIP_POINTS, jobPay, inSafeZone, dailyFor, LEADERBOARDS, LEADERBOARD_REWARDS, GANG_WAR, GANG } from '../game/src/jobs.js';
 import { OM_COUNT, ONLINE_MISSIONS, findOM, omSteps, omMinSec, omFixedBase, omReward, GANG_AREA, gangTier, gangColor, areaFits, pickPlot, inArea } from '../game/src/onlinemissions.js';
@@ -319,11 +319,14 @@ export function createSocial({ db, persist, isGM, notifyPlayer, broadcast, publi
     if (msg.w !== 'fists' && !ownsWeaponFn(c.player, msg.w)) { flag(c.player, 'senjata', `menembak pakai ${msg.w} tanpa punya`); return; }
     // fire-rate cap (per weapon, a bit of slack for network jitter)
     c.lastHit = c.lastHit || {};
+    // (area weapons hit every player in the blast, so their gap is counted per target)
     const minGap = (w.rate || 0.3) * 1000 * 0.7;
-    if (now - (c.lastHit[msg.w] || 0) < minGap) { c.fast = (c.fast || 0) + 1; if (c.fast === 5) flag(c.player, 'tembak cepat', `${msg.w} terlalu cepat`); return; }
-    c.lastHit[msg.w] = now;
-    // damage cap and range check
-    const maxDmg = w.damage * (w.pellets || 1);
+    const gapKey = w.blast ? `${msg.w}:${msg.id}` : msg.w;
+    if (now - (c.lastHit[gapKey] || 0) < minGap) { c.fast = (c.fast || 0) + 1; if (c.fast === 5) flag(c.player, 'tembak cepat', `${msg.w} terlalu cepat`); return; }
+    c.lastHit[gapKey] = now;
+    // damage cap and range check: every pellet + headshot multiplier of the weapon (config.js maxHit).
+    // Skins are cosmetic: the cap never depends on the skin.
+    const maxDmg = maxHit(msg.w);
     let dmg = Math.max(0, Math.min(Number(msg.dmg) || 0, maxDmg));
     if (Number(msg.dmg) > maxDmg * 1.05) flag(c.player, 'damage', `${msg.dmg} > ${maxDmg} (${msg.w})`);
     if (c.state && tc.state) {

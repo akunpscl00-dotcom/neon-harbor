@@ -170,8 +170,23 @@ export class Hud {
     this.feed(`Gelar baru: ${t.name}!`);
   }
 
-  hitMarker() {
-    this.hitTimer = 0.15;
+  hitMarker(head = false) {
+    this.hitTimer = head ? 0.3 : 0.15;
+    this.headHit = !!head;
+  }
+
+  /** Magazine pips (one per round) and the reload bar under the ammo count. */
+  magHud(p, w) {
+    const pips = $('hud-mag-pips');
+    const key = w.melee || !w.mag ? '' : `${p.weapon}|${p.mag}|${w.mag}`;
+    if (key !== this.magKey) {
+      this.magKey = key;
+      pips.className = w.mag > 20 ? 'small' : '';
+      pips.innerHTML = key ? Array.from({ length: w.mag }, (_, i) => `<b class="${i < p.mag ? '' : 'off'}"></b>`).join('') : '';
+    }
+    const r = $('hud-reload');
+    r.classList.toggle('hidden', !(p.reload > 0));
+    if (p.reload > 0) $('hud-reload-fill').style.width = `${Math.round((1 - p.reload / (p.reloadDur || 1)) * 100)}%`;
   }
 
   showVehicle(v) {
@@ -206,7 +221,8 @@ export class Hud {
     const w = WEAPONS[p.weapon];
     $('hud-weapon-name').textContent = w.name;
     const left = p.ammo[p.weapon] - p.mag;
-    $('hud-ammo').textContent = w.melee ? '' : p.reload > 0 ? 'reloading' : `${p.mag} / ${Number.isFinite(left) ? Math.max(0, left) : '∞'}`;
+    $('hud-ammo').textContent = w.melee ? '' : `${p.mag} / ${Number.isFinite(left) ? Math.max(0, left) : '∞'}`;
+    this.magHud(p, w);
     $('hud-health').style.width = `${Math.max(0, p.health)}%`;
     $('hud-armor').style.width = `${Math.max(0, p.armor)}%`;
     if (p.vehicle) {
@@ -214,9 +230,17 @@ export class Hud {
       $('hud-radio').textContent = radioName();
     }
     $('hud-damage').style.opacity = String(Math.min(1, p.hurtFlash * 2 + (p.health < 25 ? 0.35 + Math.sin(time * 6) * 0.15 : 0)));
-    $('hud-crosshair').classList.toggle('hidden', !(p.body.aiming || (p.vehicle && p.weapon !== 'fists')));
+    const scoped = !!p.body.scope && !p.vehicle && g.camera.fov < 30;
+    $('hud-scope').classList.toggle('hidden', !scoped);
+    $('hud-crosshair').classList.toggle('hidden', scoped || !(p.body.aiming || (p.vehicle && p.weapon !== 'fists')));
+    if (!w.melee && p.spread) {
+      // the ticks sit where the spread cone meets the screen
+      const px = (Math.tan(p.spread()) / Math.tan((g.camera.fov * Math.PI) / 360)) * (window.innerHeight / 2);
+      $('hud-crosshair').style.setProperty('--gap', `${Math.round(Math.max(5, Math.min(90, px)))}px`);
+    }
     this.hitTimer -= dt;
     $('hud-crosshair').classList.toggle('hit', this.hitTimer > 0);
+    $('hud-crosshair').classList.toggle('head', this.hitTimer > 0 && this.headHit);
     $('hud-prompt').innerHTML = this.promptSet ? this.prompt : this.defaultPrompt();
     this.promptSet = false;
     this.bigTimer -= dt;

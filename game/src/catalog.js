@@ -73,17 +73,24 @@ export const itemCurrency = (item) => (item.koin != null ? 'koin' : 'berlian');
 export const itemPrice = (item) => (item.koin != null ? item.koin : item.berlian);
 
 /**
- * SKIN SENJATA (Berlian): several looks per gun, visible to other players. color = body of the gun,
- * glow = glowing accent (null = none). Prices DRAFT 50-300.
+ * SKIN SENJATA (Berlian ONLY, never Koin: the server refuses any other currency). Every weapon has every
+ * style, visible to other players. Purely cosmetic: no skin changes damage, fire rate or the server caps.
+ * color = main body, glow = glowing accent (null = none), pattern = texture drawn on the model
+ * (weaponmodels.js), fx = effect level: 0 plain, 1 shine, 2 Galaksi (star shimmer + purple tracers),
+ * 3 Naga (flowing dragon scales, ember aura, fire muzzle/tracers/impacts, kill flame, reload sweep,
+ * deeper gunshot). Prices DRAFT 50-300, Naga stays the top.
  */
-const SKIN_STYLES = [
-  { key: 'neon', name: 'Neon', color: '#1a1030', glow: '#ff2fd0', berlian: 50 },
-  { key: 'kamo', name: 'Kamo', color: '#4b5a2a', glow: null, berlian: 80, camo: '#2d3818' },
-  { key: 'emas', name: 'Emas', color: '#d9a520', glow: '#fff1a8', berlian: 200 },
-  { key: 'naga', name: 'Naga', color: '#7a0c0c', glow: '#ff7a1a', berlian: 300 },
+export const SKIN_STYLES = [
+  { key: 'neon', name: 'Neon', color: '#1a1030', glow: '#ff2fd0', berlian: 50, pattern: 'neon', fx: 0 },
+  { key: 'kamo', name: 'Kamo', color: '#4b5a2a', glow: null, berlian: 80, camo: '#2d3818', pattern: 'camo', fx: 0 },
+  { key: 'karbon', name: 'Karbon', color: '#2a2c30', glow: '#e63946', berlian: 120, pattern: 'carbon', fx: 0 },
+  { key: 'es', name: 'Es Kristal', color: '#9fd8ff', glow: '#e0fbff', berlian: 150, pattern: 'crystal', fx: 1 },
+  { key: 'emas', name: 'Emas', color: '#d9a520', glow: '#fff1a8', berlian: 200, pattern: 'gold', fx: 1 },
+  { key: 'galaksi', name: 'Galaksi', color: '#1b1440', glow: '#b48cff', berlian: 250, pattern: 'galaxy', fx: 2 },
+  { key: 'naga', name: 'Naga', color: '#7a0c0c', glow: '#ff7a1a', berlian: 300, pattern: 'dragon', fx: 3 },
 ];
-export const SKIN_WEAPONS = ['knife', 'pistol', 'uzi', 'ak47', 'shotgun', 'sniper', 'bazooka'];
-export const WEAPON_SKINS = SKIN_WEAPONS.flatMap((w) => SKIN_STYLES.map((st) => ({ id: `${w}_${st.key}`, weapon: w, style: st.key, name: st.name, color: st.color, glow: st.glow, camo: st.camo || null, berlian: st.berlian })));
+export const SKIN_WEAPONS = ['fists', 'knife', 'pistol', 'uzi', 'ak47', 'shotgun', 'sniper', 'grenade', 'bazooka'];
+export const WEAPON_SKINS = SKIN_WEAPONS.flatMap((w) => SKIN_STYLES.map((st) => ({ id: `${w}_${st.key}`, weapon: w, style: st.key, name: st.name, color: st.color, glow: st.glow, camo: st.camo || null, pattern: st.pattern, fx: st.fx, berlian: st.berlian })));
 export const findSkin = (id) => WEAPON_SKINS.find((s) => s.id === id) || null;
 
 export const findHouse = (id) => HOUSES.find((h) => h.id === id);

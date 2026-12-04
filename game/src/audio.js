@@ -127,15 +127,40 @@ function tone(freq, duration, type, gainValue, when = 0, slideTo = null, bus = s
 }
 
 /** One-shot sound effect; distance (metres) softens it. */
-export function play(name, distance = 0) {
+/**
+ * One-shot sound effect; distance (metres) softens it. fx = the skin's effect level: Galaksi (2) adds a
+ * glassy shimmer, Naga (3) a deep roaring layer under every shot. Cosmetic only.
+ */
+export function play(name, distance = 0, fx = 0) {
   if (!ctx) return;
   const v = Math.max(0.05, 1 - distance / 120);
+  const far = distance > 60; // far shots lose their crack and keep the boom
+  if (fx && GUNS.has(name)) skinLayer(fx, v);
   switch (name) {
-    case 'pistol': noiseBurst(0.18, 1400, 0.8, 0.9 * v); tone(160, 0.12, 'square', 0.25 * v, 0, 60); break;
-    case 'smg': noiseBurst(0.09, 1800, 1, 0.6 * v); tone(200, 0.06, 'square', 0.15 * v, 0, 90); break;
-    case 'uzi': noiseBurst(0.06, 2200, 1.2, 0.5 * v); tone(240, 0.05, 'square', 0.13 * v, 0, 110); break;
-    case 'rifle': noiseBurst(0.22, 1000, 0.7, 1.0 * v); tone(120, 0.16, 'sawtooth', 0.3 * v, 0, 50); break;
-    case 'shotgun': noiseBurst(0.35, 700, 0.6, 1.2 * v); tone(90, 0.3, 'sawtooth', 0.35 * v, 0, 40); break;
+    // gunshots: a sharp crack (high noise), a body (filtered noise) and a low thump, different per weapon
+    case 'pistol': if (!far) noiseBurst(0.05, 3800, 1.2, 0.7 * v, 'highpass'); noiseBurst(0.16, 1300, 0.9, 0.85 * v); tone(170, 0.1, 'square', 0.22 * v, 0, 55); noiseBurst(0.3, 600, 0.5, 0.18 * v, 'lowpass', 0.05); break;
+    case 'smg': case 'uzi': if (!far) noiseBurst(0.03, 4500, 1.5, 0.45 * v, 'highpass'); noiseBurst(0.07, 2300, 1.3, 0.5 * v); tone(260, 0.045, 'square', 0.12 * v, 0, 120); break;
+    case 'rifle': if (!far) noiseBurst(0.05, 3200, 1, 0.8 * v, 'highpass'); noiseBurst(0.2, 1000, 0.7, 1.0 * v); tone(110, 0.16, 'sawtooth', 0.3 * v, 0, 45); noiseBurst(0.45, 420, 0.5, 0.25 * v, 'lowpass', 0.04); break;
+    case 'shotgun': noiseBurst(0.4, 650, 0.5, 1.25 * v); tone(75, 0.32, 'sawtooth', 0.4 * v, 0, 35); noiseBurst(0.7, 260, 0.5, 0.35 * v, 'lowpass', 0.05);
+      // pump: back and forward
+      noiseBurst(0.05, 1800, 3, 0.25 * v, 'bandpass', 0.22); tone(420, 0.04, 'square', 0.08 * v, 0.22); noiseBurst(0.05, 1500, 3, 0.25 * v, 'bandpass', 0.36); tone(360, 0.04, 'square', 0.08 * v, 0.36); break;
+    case 'sniper': if (!far) noiseBurst(0.06, 4200, 1, 1.0 * v, 'highpass'); noiseBurst(0.28, 900, 0.6, 1.2 * v); tone(80, 0.3, 'sawtooth', 0.4 * v, 0, 35);
+      // echo off the buildings, then the bolt
+      noiseBurst(0.5, 500, 0.6, 0.35 * v, 'lowpass', 0.18); noiseBurst(0.6, 380, 0.6, 0.2 * v, 'lowpass', 0.42);
+      noiseBurst(0.04, 2200, 4, 0.22 * v, 'bandpass', 0.35); tone(520, 0.03, 'square', 0.07 * v, 0.35); noiseBurst(0.05, 1800, 4, 0.22 * v, 'bandpass', 0.6); tone(440, 0.03, 'square', 0.07 * v, 0.6); break;
+    case 'rocket': noiseBurst(0.25, 900, 0.5, 1.1 * v); tone(60, 0.4, 'sawtooth', 0.35 * v, 0, 30); noiseBurst(1.1, 2500, 0.4, 0.45 * v, 'bandpass', 0.05); break;
+    case 'throw': noiseBurst(0.04, 3000, 4, 0.2 * v); tone(1800, 0.05, 'triangle', 0.08 * v); noiseBurst(0.25, 900, 0.8, 0.25 * v, 'bandpass', 0.1); break;
+    case 'bounce': noiseBurst(0.04, 1200, 3, 0.25 * v); tone(700, 0.04, 'triangle', 0.08 * v); break;
+    case 'ricochet': tone(2400 + Math.random() * 1500, 0.18, 'sine', 0.05 * v, 0, 900); break;
+    case 'headshot': tone(1600, 0.06, 'triangle', 0.12); tone(2200, 0.08, 'triangle', 0.1, 0.04); break;
+    // reloads: magazine out, magazine in, charging handle / slide / pump / bolt (timed to the animation)
+    case 'reload_pistol': clack(0.12, 1.2, v); clack(0.75, 0.9, v); clack(1.05, 1.4, v); break;
+    case 'reload_uzi': clack(0.15, 1.1, v); clack(0.95, 0.9, v); clack(1.45, 1.3, v); break;
+    case 'reload_ak47': clack(0.25, 1, v); clack(1.35, 0.8, v); clack(1.75, 1.2, v); clack(1.85, 1.4, v); break;
+    case 'reload_sniper': clack(0.3, 1, v); clack(1.7, 0.8, v); clack(2.25, 1.3, v); clack(2.4, 1.5, v); break;
+    case 'reload_shotgun': for (let i = 0; i < 4; i += 1) clack(0.35 + i * 0.52, 1.1, v); clack(2.35, 1.3, v); clack(2.48, 1.5, v); break;
+    case 'reload_bazooka': clack(0.4, 0.7, v); noiseBurst(0.4, 700, 0.6, 0.2 * v, 'bandpass', 1.2); clack(2.3, 0.6, v); clack(2.6, 1.2, v); break;
+    case 'reload_grenade': tone(1500, 0.04, 'triangle', 0.08 * v, 0.3); break;
     case 'punch': noiseBurst(0.08, 400, 2, 0.6 * v); break;
     case 'hit': noiseBurst(0.06, 2500, 3, 0.3 * v); break;
     case 'crash': noiseBurst(0.4, 500, 0.7, 0.9 * v, 'lowpass'); noiseBurst(0.25, 3000, 2, 0.3 * v); break;
@@ -151,6 +176,25 @@ export function play(name, distance = 0) {
     case 'fail': [392, 330, 262].forEach((f, i) => tone(f, 0.5, 'sawtooth', 0.12, i * 0.18)); break;
     case 'empty': tone(1200, 0.03, 'square', 0.08); break;
     default: break;
+  }
+}
+
+const GUNS = new Set(['pistol', 'uzi', 'smg', 'rifle', 'shotgun', 'sniper', 'rocket']);
+/** A mechanical click: noise tick + short tone, `pitch` 0.5..1.5, at `when` seconds from now. */
+function clack(when, pitch, v) {
+  noiseBurst(0.04, 1600 * pitch, 3, 0.28 * v, 'bandpass', when);
+  tone(380 * pitch, 0.035, 'square', 0.07 * v, when, 200 * pitch);
+}
+/** Skin layer under a gunshot: Naga = deep roar + crackle, Galaksi = glassy shimmer. */
+function skinLayer(fx, v) {
+  if (fx >= 3) {
+    tone(52, 0.45, 'sine', 0.45 * v, 0, 28);
+    tone(104, 0.25, 'sawtooth', 0.12 * v, 0, 40);
+    noiseBurst(0.5, 320, 0.6, 0.4 * v, 'lowpass', 0.02);
+    noiseBurst(0.08, 5200, 2, 0.12 * v, 'bandpass', 0.06);
+  } else if (fx >= 2) {
+    tone(1900, 0.22, 'sine', 0.05 * v, 0.01, 3200);
+    tone(2850, 0.18, 'sine', 0.035 * v, 0.03, 4200);
   }
 }
 
