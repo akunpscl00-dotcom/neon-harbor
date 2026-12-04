@@ -287,7 +287,129 @@ async function testGoogle() {
   } finally { child.kill(); }
 }
 
+// ---- gelar (spender titles)
+async function testTitles() {
+  console.log('--- Gelar (titles from total top up)');
+  const { titleFor, nextTitle, TITLES } = await import('../game/src/catalog.js');
+  const tf = (n) => (titleFor(n) || { id: null }).id;
+  const cases = [[0, null], [99999, null], [100000, 'ksatria'], [249999, 'ksatria'], [250000, 'bangsawan'], [499999, 'bangsawan'], [500000, 'adipati'], [749999, 'adipati'], [750000, 'pangeran'], [999999, 'pangeran'], [1000000, 'raja'], [25000000, 'raja']];
+  ok(cases.every(([n, id]) => tf(n) === id), `tier boundaries (${cases.map(([n]) => `${n}=${tf(n)}`).join(' ')})`);
+  ok(nextTitle(99999).id === 'ksatria' && nextTitle(600000).id === 'pangeran' && nextTitle(1000000) === null, 'next title: Ksatria from 0, Pangeran from 600rb, none after Raja');
+  ok(TITLES.map((t) => t.label).join(',') === 'kuning,hijau,biru,ungu,merah', 'colours low->high: kuning, hijau, biru, ungu, merah');
+
+  // Midtrans mode: only verified, paid orders count; re-notifications don't double count
+  const base = 'http://127.0.0.1:18906';
+  const s = startServer(18906, { MIDTRANS_SERVER_KEY: FAKE_KEY, MIDTRANS_SNAP_URL: 'http://127.0.0.1:18901/snap', MIDTRANS_API_URL: 'http://127.0.0.1:18901', NODE_ENV: 'production', ALLOW_GUEST: '1' });
+  const open = (b, tok) => new Promise((res) => {
+    const ws = new WebSocket(`${b.replace('http', 'ws')}/ws`);
+    ws.msgs = [];
+    ws.on('message', (d) => ws.msgs.push(JSON.parse(d)));
+    ws.on('open', () => { ws.send(JSON.stringify({ t: 'hello', token: tok })); res(ws); });
+  });
+  try {
+    await waitUp(base);
+    const a = await call(base, 'POST', '/api/guest', { name: 'Raka' });
+    const viewer = await call(base, 'POST', '/api/guest', { name: 'Sari' });
+    const tok = a.j.token;
+    ok(a.j.profile.spent === 0 && a.j.profile.title === null, 'new account: Rp0, no gelar');
+    const order = async (pack) => (await call(base, 'POST', '/api/topup', { packageId: pack }, tok)).j.orderId;
+    const notify = (id, gross, key = FAKE_KEY) => call(base, 'POST', '/api/midtrans/notification', { order_id: id, status_code: '200', gross_amount: `${gross}.00`, transaction_status: 'settlement', signature_key: sha512(`${id}200${gross}.00${key}`) });
+    const me = async () => (await call(base, 'GET', '/api/me', null, tok)).j.profile;
+    const o1 = await order('b1200');
+    await notify(o1, 100000, 'wrong-key');
+    ok((await me()).title === null, 'forged notification grants no gelar');
+    await notify(o1, 100000);
+    ok((await me()).spent === 0, 'signed notice while Midtrans says pending: not counted');
+    const wa = await open(base, tok);
+    const wv = await open(base, viewer.j.token);
+    await sleep(300);
+    mockState[o1].status = 'settlement';
+    await notify(o1, 100000);
+    await notify(o1, 100000);
+    await notify(o1, 100000);
+    let p = await me();
+    ok(p.spent === 100000 && p.title === 'ksatria', `paid Rp100.000 -> Ksatria, repeats not double counted (spent ${p.spent})`);
+    await sleep(200);
+    ok(wa.msgs.some((m) => m.t === 'wallet' && m.titleUp === 'ksatria'), 'player gets a "gelar baru" event');
+    ok(wv.msgs.some((m) => m.t === 'sys' && m.g === 'ksatria' && m.text.includes('Raka naik gelar jadi Ksatria')), 'room hears "Raka naik gelar jadi Ksatria!"');
+    const o2 = await order('b550');
+    mockState[o2].status = 'settlement';
+    await notify(o2, 50000);
+    p = await me();
+    ok(p.spent === 150000 && p.title === 'ksatria', 'cumulative across orders: Rp150.000 still Ksatria');
+    const wrongAmt = await order('b1200');
+    mockState[wrongAmt].status = 'settlement';
+    await notify(wrongAmt, 10000);
+    ok((await me()).spent === 150000, 'signed notice with wrong amount: not counted');
+    await notify(wrongAmt, 100000);
+    p = await me();
+    ok(p.spent === 250000 && p.title === 'bangsawan', 'Rp250.000 -> Bangsawan');
+    const nUps = wa.msgs.filter((m) => m.titleUp).length;
+    const o4 = await order('b100');
+    mockState[o4].status = 'settlement';
+    await notify(o4, 10000);
+    await sleep(200);
+    ok(wa.msgs.filter((m) => m.titleUp).length === nUps, 'top up inside the same tier: no new gelar event');
+    wa.send(JSON.stringify({ t: 's', x: 1, z: 2, y: 0, h: 0, sp: 0 }));
+    wa.send(JSON.stringify({ t: 'chat', text: 'halo' }));
+    await sleep(400);
+    const snap = wv.msgs.filter((m) => m.t === 'snap').pop();
+    ok(snap && snap.p.find((x) => x.n === 'Raka' && x.g === 'bangsawan'), 'other players see the gelar in the room snapshot');
+    ok(wv.msgs.some((m) => m.t === 'chat' && m.g === 'bangsawan'), 'chat lines carry the gelar');
+    // client can't set it
+    await call(base, 'POST', '/api/sync', { cash: 10, spent: 9999999, title: 'raja' }, tok);
+    p = await me();
+    ok(p.spent === 260000 && p.title === 'bangsawan', 'client cannot fake spent/title');
+    wa.close(); wv.close();
+  } finally { s.child.kill(); }
+
+  // Mode Demo (local testing only): 10 x Rp100.000 walks up all tiers
+  const dbase = 'http://127.0.0.1:18907';
+  const d = startServer(18907, {});
+  try {
+    await waitUp(dbase);
+    const a = await call(dbase, 'POST', '/api/guest', { name: 'Dewi' });
+    const seen = [];
+    for (let i = 0; i < 10; i += 1) {
+      const o = await call(dbase, 'POST', '/api/topup', { packageId: 'b1200' }, a.j.token);
+      const c = await call(dbase, 'POST', '/api/topup/demo-confirm', { orderId: o.j.orderId }, a.j.token);
+      await call(dbase, 'POST', '/api/topup/demo-confirm', { orderId: o.j.orderId }, a.j.token);
+      seen.push(c.j.profile.title);
+    }
+    const exp = ['ksatria', 'ksatria', 'bangsawan', 'bangsawan', 'adipati', 'adipati', 'adipati', 'pangeran', 'pangeran', 'raja'];
+    ok(seen.join() === exp.join(), `demo: tiers climb with each Rp100.000 (${seen.join(',')})`);
+    const me = (await call(dbase, 'GET', '/api/me', null, a.j.token)).j.profile;
+    ok(me.spent === 1000000 && me.title === 'raja', 'Rp1.000.000 -> Raja');
+  } finally { d.child.kill(); }
+
+  // migration: an existing db without `spent` gets titles from its paid orders
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nh-mig-'));
+  const tok = crypto.randomBytes(24).toString('hex');
+  const hash = crypto.createHash('sha256').update(tok).digest('hex');
+  const now = new Date().toISOString();
+  fs.writeFileSync(path.join(dir, 'db.json'), JSON.stringify({
+    players: { old1: { id: 'old1', name: 'Lama', tokenHash: hash, cash: 0, berlian: 0, houses: [], permanent: [], spent: 99999999 } },
+    orders: {
+      a: { orderId: 'a', playerId: 'old1', amount: 300000, berlian: 0, status: 'paid', via: 'midtrans', createdAt: now },
+      b: { orderId: 'b', playerId: 'old1', amount: 250000, berlian: 0, status: 'paid', via: 'midtrans', createdAt: now },
+      c: { orderId: 'c', playerId: 'old1', amount: 1000000, berlian: 0, status: 'pending', mode: 'midtrans', createdAt: now },
+      d: { orderId: 'd', playerId: 'old1', amount: 1000000, berlian: 0, status: 'paid', via: 'demo', createdAt: now },
+    },
+  }));
+  const mig = async (port, env) => {
+    const child = spawn(process.execPath, [path.join(HERE, 'index.js')], { env: { ...process.env, PORT: String(port), DATA_DIR: dir, ...env }, stdio: 'ignore' });
+    try { await waitUp(`http://127.0.0.1:${port}`); return (await call(`http://127.0.0.1:${port}`, 'GET', '/api/me', null, tok)).j.profile; } finally { child.kill(); await sleep(300); }
+  };
+  let m = await mig(18908, { NODE_ENV: 'production', ALLOW_GUEST: '1', MIDTRANS_SERVER_KEY: FAKE_KEY });
+  ok(m && m.spent === 550000 && m.title === 'adipati', `migration: paid Midtrans orders only -> Rp550.000 Adipati (got ${m && m.spent})`);
+  m = await mig(18908, { NODE_ENV: 'production', ALLOW_GUEST: '1' });
+  ok(m && m.spent === 550000 && m.title === 'adipati', 'live server without key never counts demo orders');
+  m = await mig(18908, {});
+  ok(m && m.spent === 1550000 && m.title === 'raja', 'local Mode Demo counts demo orders (testing only)');
+}
+
 try {
+  await testTitles();
   await testGoogle();
   await testProductionNoKey();
   await testMidtrans();

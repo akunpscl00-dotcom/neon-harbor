@@ -195,3 +195,27 @@ html.touch #online-ui .key { display: none; }
 #login label.hidden { display: none; }
 #login .small { font-size: 12px; opacity: 0.75; }
 #login #login-close { margin-top: 8px; }
+
+/* ---- gelar (spender titles): colour comes from --gc set per title ---- */
+.gelar { display: inline-block; font-size: 0.78em; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; font-style: normal;
+  color: var(--gc); border: 1px solid var(--gc); border-radius: 4px; padding: 0 5px; margin-right: 5px; line-height: 1.5;
+  background: #0c0818cc; text-shadow: 0 0 6px color-mix(in srgb, var(--gc) 60%, transparent); vertical-align: 1px; }
+.gelar-raja { position: relative; padding-left: 18px; overflow: hidden;
+  background: linear-gradient(100deg, #2a0710 0%, #2a0710 40%, #6b1424 50%, #2a0710 60%, #2a0710 100%) 0 0 / 300% 100%;
+  animation: gelar-shine 2.4s linear infinite; box-shadow: 0 0 8px #ff3b3b99; }
+.gelar-raja::before { content: ''; position: absolute; left: 4px; top: 50%; width: 10px; height: 7px; transform: translateY(-55%);
+  background: #ffcc33; clip-path: polygon(0 100%, 0 25%, 25% 60%, 50% 0, 75% 60%, 100% 25%, 100% 100%); }
+@keyframes gelar-shine { from { background-position: 100% 0; } to { background-position: -200% 0; } }
+#chat-log .gelar-up { color: var(--gc); font-style: normal; font-weight: 700; }
+.gelar-big { color: var(--gc); text-shadow: 0 0 24px var(--gc), 0 4px 0 #0008; }
+#title-account { margin-top: 10px; font-size: 15px; color: #ffffffcc; text-align: center; }
+.gelar-box { margin-top: 12px; padding: 10px; border: 1px solid #fff2; border-radius: 6px; background: #ffffff08; }
+.gelar-head { font-weight: 700; margin-bottom: 6px; }
+.gelar-prog .bar { height: 8px; border-radius: 4px; background: #fff1; overflow: hidden; margin-bottom: 4px; }
+.gelar-prog .bar i { display: block; height: 100%; }
+.gelar-prog small { color: #ffffffbb; font-size: 13px; }
+.gelar-table { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 4px 10px; margin-top: 8px; font-size: 13px; }
+.gelar-row { display: flex; align-items: center; gap: 4px; padding: 2px 4px; border-radius: 4px; color: #ffffffaa; }
+.gelar-row.mine { background: #ffffff14; color: #fff; }
+html.touch .gelar-table { grid-template-columns: 1fr 1fr; font-size: 11px; }
+html.touch .gelar-prog small { font-size: 11px; }

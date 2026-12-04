@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { Human } from './human.js';
 import { VEHICLES } from './config.js';
+import { findTitle } from './catalog.js';
 
 const TOKEN_KEY = 'neon-harbor.online.token';
 const GUEST_KEY = 'neon-harbor.online.guest'; // old guest token kept so its progress can be linked once
@@ -19,35 +20,116 @@ function serverBase() {
   return location.origin;
 }
 
-function nameTag(text) {
+/** Small crown drawn with lines (no emoji / image), centred on cx, base at y. */
+function drawCrown(x, cx, y, w, color) {
+  const h = w * 0.62;
+  x.beginPath();
+  x.moveTo(cx - w / 2, y);
+  x.lineTo(cx - w / 2, y - h * 0.55);
+  x.lineTo(cx - w / 4, y - h * 0.2);
+  x.lineTo(cx, y - h);
+  x.lineTo(cx + w / 4, y - h * 0.2);
+  x.lineTo(cx + w / 2, y - h * 0.55);
+  x.lineTo(cx + w / 2, y);
+  x.closePath();
+  x.fillStyle = color;
+  x.fill();
+  x.fillStyle = '#fff3b0';
+  for (const [dx, dy] of [[-w / 2, -h * 0.55], [0, -h], [w / 2, -h * 0.55]]) { x.beginPath(); x.arc(cx + dx, y + dy, w * 0.07, 0, Math.PI * 2); x.fill(); }
+}
+
+/** Draw a name tag (and the gelar above it, if any) onto a canvas. phase animates the Raja shimmer. */
+export function drawTag(c, text, titleId, phase = 0) {
+  const t = findTitle(titleId);
+  const x = c.getContext('2d');
+  x.clearRect(0, 0, c.width, c.height);
+  const nameY = t ? 82 : 43;
+  x.textAlign = 'center';
+  x.font = 'bold 30px sans-serif';
+  const w = Math.min(250, x.measureText(text).width + 24);
+  x.fillStyle = 'rgba(10,4,20,0.65)';
+  x.fillRect(128 - w / 2, nameY - 33, w, 44);
+  x.fillStyle = '#7ff7e8';
+  x.fillText(text, 128, nameY);
+  if (t) {
+    x.font = 'bold 24px sans-serif';
+    const label = t.name.toUpperCase();
+    const tw = x.measureText(label).width + (t.crown ? 44 : 20);
+    const left = 128 - tw / 2;
+    x.save();
+    x.fillStyle = 'rgba(10,4,20,0.75)';
+    x.strokeStyle = t.color;
+    x.lineWidth = 2;
+    x.beginPath();
+    x.roundRect ? x.roundRect(left, 10, tw, 32, 8) : x.rect(left, 10, tw, 32);
+    x.fill();
+    x.stroke();
+    if (t.crown) {
+      // Raja: glowing tag with a moving light sweep
+      x.shadowColor = t.color;
+      x.shadowBlur = 10 + 6 * Math.sin(phase * 3);
+      const sweep = left + ((phase * 90) % (tw + 60)) - 30;
+      const gr = x.createLinearGradient(sweep - 30, 0, sweep + 30, 0);
+      gr.addColorStop(0, t.color); gr.addColorStop(0.5, '#ffe0e0'); gr.addColorStop(1, t.color);
+      x.fillStyle = gr;
+      drawCrown(x, left + 18, 36, 22, '#ffcc33');
+      x.fillStyle = gr;
+      x.fillText(label, 128 + 12, 35);
+    } else {
+      x.fillStyle = t.color;
+      x.fillText(label, 128, 35);
+    }
+    x.restore();
+  }
+}
+
+function nameTag(text, titleId) {
   const c = document.createElement('canvas');
   c.width = 256;
-  c.height = 64;
-  const x = c.getContext('2d');
-  x.font = 'bold 30px sans-serif';
-  x.textAlign = 'center';
-  x.fillStyle = 'rgba(10,4,20,0.65)';
-  const w = Math.min(250, x.measureText(text).width + 24);
-  x.fillRect(128 - w / 2, 10, w, 44);
-  x.fillStyle = '#7ff7e8';
-  x.fillText(text, 128, 43);
-  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false, transparent: true }));
-  sprite.scale.set(2.6, 0.65, 1);
+  c.height = 96;
+  drawTag(c, text, titleId);
+  const tex = new THREE.CanvasTexture(c);
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+  sprite.scale.set(2.6, 0.975, 1);
   sprite.renderOrder = 10;
+  sprite.userData = { canvas: c, tex, text, title: titleId || null, phase: 0 };
   return sprite;
+}
+
+/** Redraw the Raja shimmer every few frames. */
+function animateTag(tag, dt) {
+  const u = tag.userData;
+  const t = findTitle(u.title);
+  if (!t || !t.crown) return;
+  u.phase += dt;
+  u.acc = (u.acc || 0) + dt;
+  if (u.acc < 0.08) return;
+  u.acc = 0;
+  drawTag(u.canvas, u.text, u.title, u.phase);
+  u.tex.needsUpdate = true;
+}
+
+function retitle(tag, text, titleId) {
+  const u = tag.userData;
+  if (u.text === text && u.title === (titleId || null)) return;
+  u.text = text;
+  u.title = titleId || null;
+  drawTag(u.canvas, text, u.title, u.phase);
+  u.tex.needsUpdate = true;
 }
 
 const carGeo = new THREE.BoxGeometry(1, 1, 1);
 
 /** Another player in the room. */
 class Remote {
-  constructor(scene, id, name) {
+  constructor(scene, id, name, title) {
     this.scene = scene;
     this.id = id;
     this.name = name;
+    this.title = title || null;
     this.body = new Human(scene, 'ped', 0, 0, () => ((id.charCodeAt(0) * 7 + id.charCodeAt(1) * 13) % 100) / 100);
     this.body.group.visible = false;
-    this.tag = nameTag(name);
+    this.tag = nameTag(name, this.title);
     scene.add(this.tag);
     this.car = new THREE.Mesh(carGeo, new THREE.MeshLambertMaterial({ color: '#ff6f61' }));
     this.car.visible = false;
@@ -56,6 +138,7 @@ class Remote {
   }
 
   push(ts, s) {
+    if ((s.g || null) !== this.title || s.n !== this.name) { this.title = s.g || null; this.name = s.n; retitle(this.tag, this.name, this.title); }
     this.buffer.push({ ts, ...s });
     if (this.buffer.length > 20) this.buffer.shift();
   }
@@ -87,7 +170,8 @@ class Remote {
       this.body.animate(dt);
       this.body.sync();
     }
-    this.tag.position.set(x, y + (inCar ? 3.2 : 2.6), z);
+    this.tag.position.set(x, y + (inCar ? 3.35 : 2.75), z);
+    animateTag(this.tag, dt);
   }
 
   remove() {
@@ -219,6 +303,8 @@ export class Online {
   setProfile(p) {
     this.profile = p;
     this.game.hud.berlian(this);
+    const title = document.getElementById('title');
+    if (this.game.menu && title && !title.classList.contains('hidden')) this.game.menu.accountLine();
   }
 
   async login(name) {
@@ -275,7 +361,7 @@ export class Online {
         if (s.id === this.myId) continue;
         seen.add(s.id);
         let r = this.remotes.get(s.id);
-        if (!r) { r = new Remote(g.scene, s.id, s.n); this.remotes.set(s.id, r); }
+        if (!r) { r = new Remote(g.scene, s.id, s.n, s.g); this.remotes.set(s.id, r); }
         r.push(m.ts, s);
       }
       for (const [id, r] of this.remotes) if (!seen.has(id)) { r.remove(); this.remotes.delete(id); }
@@ -284,14 +370,31 @@ export class Online {
       const r = this.remotes.get(m.id);
       if (r) { r.remove(); this.remotes.delete(m.id); }
     } else if (m.t === 'chat') {
-      g.hud.chat(m.from, m.text, m.id === this.myId);
+      g.hud.chat(m.from, m.text, m.id === this.myId, m.g);
     } else if (m.t === 'sys') {
-      g.hud.chat('', m.text);
+      g.hud.chat('', m.text, false, m.g);
     } else if (m.t === 'wallet') {
       this.setProfile(m.profile);
-      if (m.note) { g.hud.big('TOP UP BERHASIL', m.note); }
+      const up = m.titleUp && findTitle(m.titleUp);
+      if (up) { g.hud.titleUp(up, m.note); } else if (m.note) { g.hud.big('TOP UP BERHASIL', m.note); }
       g.menu.refreshOpenPanels();
     }
+  }
+
+  get title() { return this.profile ? this.profile.title || null : null; }
+
+  /** Our own name tag + gelar, shown above our head while we're in an online room. */
+  updateSelfTag(dt) {
+    const g = this.game;
+    const show = this.connected && this.profile && g.mode !== 'title' && g.player;
+    if (!show) { if (this.selfTag) this.selfTag.visible = false; return; }
+    if (!this.selfTag) { this.selfTag = nameTag(this.profile.name, this.title); this.selfTag.scale.multiplyScalar(0.75); g.scene.add(this.selfTag); }
+    retitle(this.selfTag, this.profile.name, this.title);
+    const p = g.player;
+    const v = p.vehicle;
+    this.selfTag.visible = true;
+    this.selfTag.position.set(p.x, (v ? 0 : p.body.y) + (v ? 3.35 : 2.75), p.z);
+    animateTag(this.selfTag, dt);
   }
 
   sendChat(text) {
@@ -303,6 +406,7 @@ export class Online {
     const now = Date.now();
     const renderTs = now + this.clockOffset - DELAY_MS;
     for (const r of this.remotes.values()) r.update(dt, renderTs);
+    this.updateSelfTag(dt);
     if (!this.connected || g.mode === 'title' || now - this.lastSend < SEND_MS) return;
     this.lastSend = now;
     const p = g.player;

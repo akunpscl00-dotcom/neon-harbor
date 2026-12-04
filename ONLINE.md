@@ -69,3 +69,21 @@ any single-player cash). Only Berlian touches real money.
 3. **Settings > Payment > Notification URL** = `https://<alamat-game>/api/midtrans/notification`.
 4. Masukkan **Server Key** Midtrans ke Back4App sebagai `MIDTRANS_SERVER_KEY` (jangan pernah di chat atau di repo).
    Uji dulu di Sandbox; untuk uang beneran set `MIDTRANS_IS_PRODUCTION=true` setelah akun Midtrans di-approve.
+
+## Gelar (titles for big spenders)
+
+Players earn a coloured title from the lifetime total of their **paid** top ups (Rupiah). The server
+computes it from the order book (Midtrans-verified orders only; demo orders count only on a local
+Mode Demo server), so a player can't fake it. Edit names/thresholds/colours in `TITLES` in
+`game/src/catalog.js`:
+
+| Gelar | Total top up | Warna |
+| --- | --- | --- |
+| Ksatria | Rp100.000+ | kuning |
+| Bangsawan | Rp250.000+ | hijau |
+| Adipati | Rp500.000+ | biru |
+| Pangeran | Rp750.000+ | ungu |
+| Raja | Rp1.000.000+ | merah, glow + mahkota |
+
+Shown above name tags (others and yourself), in chat, on the title screen account line and in
+Toko > Top Up (progress + table). Reaching a new tier shows "Gelar baru: X!" and tells the room.

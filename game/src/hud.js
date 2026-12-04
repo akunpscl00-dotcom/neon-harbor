@@ -4,6 +4,18 @@ import { WEAPONS } from './config.js';
 import { clockText } from './sky.js';
 import { drawMinimap } from './minimap.js';
 import { radioName } from './audio.js';
+import { findTitle } from './catalog.js';
+
+/** A coloured gelar badge (span) for HTML UI, or null if no title. */
+export function titleBadge(id) {
+  const t = findTitle(id);
+  if (!t) return null;
+  const s = document.createElement('span');
+  s.className = `gelar gelar-${t.id}`;
+  s.style.setProperty('--gc', t.color);
+  s.textContent = t.name;
+  return s;
+}
 
 const $ = (id) => document.getElementById(id);
 
@@ -45,16 +57,19 @@ export class Hud {
     $('ui-chat').classList.toggle('hidden', !online.connected);
   }
 
-  chat(from, text, mine = false) {
+  chat(from, text, mine = false, title = null) {
     const el = document.createElement('div');
+    const badge = titleBadge(title);
     if (from) {
       el.className = mine ? 'me' : '';
       const b = document.createElement('b');
       b.textContent = `${from}: `;
+      if (badge) el.append(badge);
       el.append(b, document.createTextNode(text));
     } else {
-      el.className = 'sys';
+      el.className = badge ? 'sys gelar-up' : 'sys';
       el.textContent = text;
+      if (badge) { el.style.setProperty('--gc', findTitle(title).color); el.prepend(badge); }
     }
     const log = $('chat-log');
     log.appendChild(el);
@@ -133,6 +148,22 @@ export class Hud {
     el.innerHTML = `${title}<small>${sub}</small>`;
     el.classList.add('show');
     this.bigTimer = 3.2;
+  }
+
+  /** Celebration when a top up lifts the player into a new gelar. */
+  titleUp(t, note = '') {
+    const el = $('hud-big');
+    el.innerHTML = '';
+    const head = document.createElement('span');
+    head.className = `gelar-big gelar-${t.id}`;
+    head.style.setProperty('--gc', t.color);
+    head.textContent = `Gelar baru: ${t.name}!`;
+    const sub = document.createElement('small');
+    sub.textContent = note;
+    el.append(head, sub);
+    el.classList.add('show');
+    this.bigTimer = 4.5;
+    this.feed(`Gelar baru: ${t.name}!`);
   }
 
   hitMarker() {

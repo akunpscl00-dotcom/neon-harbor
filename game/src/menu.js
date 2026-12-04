@@ -1,6 +1,7 @@
 // Menus: the title screen, the pause menu (map, story, stats, settings, controls, save/load) and the Lockbox Arms shop.
 import { SHOP_ITEMS, WEAPONS } from './config.js';
-import { HOUSES, PREMIUM_ITEMS, TOPUP_PACKAGES, findHouse, findPremium, rupiah } from './catalog.js';
+import { HOUSES, PREMIUM_ITEMS, TOPUP_PACKAGES, TITLES, findHouse, findPremium, findTitle, nextTitle, rupiah } from './catalog.js';
+import { titleBadge } from './hud.js';
 import { hasSave, readSave, writeSettings } from './save.js';
 import { drawFullMap } from './minimap.js';
 import { play, volume, setVolumes } from './audio.js';
@@ -59,6 +60,27 @@ export class Menu {
     });
     this.titleIndex = hasSave() ? 0 : 1;
     this.markTitle();
+    this.accountLine();
+  }
+
+  /** Line under the title menu: who is logged in, with their gelar. */
+  accountLine() {
+    let el = $('title-account');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'title-account';
+      $('title-menu').after(el);
+    }
+    el.innerHTML = '';
+    const on = this.game.online;
+    if (!on || !on.profile) { el.classList.add('hidden'); return; }
+    el.classList.remove('hidden');
+    el.append(document.createTextNode('Akun: '));
+    const b = document.createElement('b');
+    b.textContent = on.profile.name;
+    el.append(b);
+    const badge = titleBadge(on.title);
+    if (badge) el.append(' ', badge);
   }
 
   onlineLabel() {
@@ -498,6 +520,54 @@ export class Menu {
     p.className = 'note';
     p.textContent = 'Harga masih draf. Berlian dipakai buat beli senjata premium dan rumah.';
     body.appendChild(p);
+    this.gelarBox(body);
+  }
+
+  /** Gelar progress + the table of all titles (Top Up tab). */
+  gelarBox(body) {
+    const on = this.game.online;
+    const spent = (on.profile && on.profile.spent) || 0;
+    const box = document.createElement('div');
+    box.className = 'gelar-box';
+    const head = document.createElement('div');
+    head.className = 'gelar-head';
+    head.append('Gelar kamu: ');
+    const now = titleBadge(on.title);
+    head.append(now || Object.assign(document.createElement('i'), { textContent: 'belum ada' }));
+    box.append(head);
+    const next = nextTitle(spent);
+    const prog = document.createElement('div');
+    prog.className = 'gelar-prog';
+    if (next) {
+      const prev = findTitle(on.title);
+      const from = prev ? prev.min : 0;
+      const pct = Math.max(0, Math.min(100, ((spent - from) / (next.min - from)) * 100));
+      prog.innerHTML = `<div class="bar"><i style="width:${pct.toFixed(1)}%;background:${next.color}"></i></div>`;
+      const txt = document.createElement('small');
+      txt.append(`Total top up ${rupiah(spent)} · ${rupiah(next.min - spent)} lagi ke gelar `);
+      txt.append(titleBadge(next.id));
+      prog.append(txt);
+    } else {
+      prog.innerHTML = `<small>Total top up ${rupiah(spent)} · gelar tertinggi sudah kamu pegang!</small>`;
+    }
+    box.append(prog);
+    const table = document.createElement('div');
+    table.className = 'gelar-table';
+    for (const t of TITLES) {
+      const r = document.createElement('div');
+      r.className = `gelar-row${on.title === t.id ? ' mine' : ''}`;
+      r.append(titleBadge(t.id));
+      const v = document.createElement('span');
+      v.textContent = `total top up ${rupiah(t.min)}+`;
+      r.append(v);
+      table.append(r);
+    }
+    box.append(table);
+    const n = document.createElement('p');
+    n.className = 'note';
+    n.textContent = 'Gelar dihitung dari total semua top up yang sudah dibayar, muncul di atas namamu dan di chat.';
+    box.append(n);
+    body.appendChild(box);
   }
 
   demoPay(order, pack) {

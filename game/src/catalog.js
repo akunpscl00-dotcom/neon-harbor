@@ -31,3 +31,26 @@ export const findHouse = (id) => HOUSES.find((h) => h.id === id);
 export const findPremium = (id) => PREMIUM_ITEMS.find((i) => i.id === id);
 export const findPackage = (id) => TOPUP_PACKAGES.find((p) => p.id === id);
 export const rupiah = (n) => `Rp${Math.round(n).toLocaleString('id-ID')}`;
+
+/**
+ * Gelar (spender titles): earned from the lifetime total of top ups that the server has verified
+ * and credited (Rupiah). Lowest to highest. Edit names, thresholds or colours here; the server
+ * decides who holds which title, the game only draws it.
+ */
+export const TITLES = [
+  { id: 'ksatria', name: 'Ksatria', min: 100000, color: '#ffd23f', label: 'kuning' },
+  { id: 'bangsawan', name: 'Bangsawan', min: 250000, color: '#3fe07a', label: 'hijau' },
+  { id: 'adipati', name: 'Adipati', min: 500000, color: '#4aa8ff', label: 'biru' },
+  { id: 'pangeran', name: 'Pangeran', min: 750000, color: '#b066ff', label: 'ungu' },
+  { id: 'raja', name: 'Raja', min: 1000000, color: '#ff3b3b', label: 'merah', crown: true },
+];
+/** Title for a lifetime top-up total in Rupiah, or null below the first tier. */
+export const titleFor = (spent) => {
+  let t = null;
+  for (const x of TITLES) if (spent >= x.min) t = x;
+  return t;
+};
+export const findTitle = (id) => TITLES.find((t) => t.id === id) || null;
+export const titleRank = (id) => TITLES.findIndex((t) => t.id === id); // -1 = none
+/** Next title above this total, or null at the top. */
+export const nextTitle = (spent) => TITLES.find((t) => spent < t.min) || null;

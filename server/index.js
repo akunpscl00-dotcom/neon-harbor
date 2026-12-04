@@ -21,7 +21,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { makeGoogleVerifier } from './google.js';
-import { HOUSES, PREMIUM_ITEMS, TOPUP_PACKAGES, findHouse, findPremium, findPackage } from '../game/src/catalog.js';
+import { HOUSES, PREMIUM_ITEMS, TOPUP_PACKAGES, TITLES, findHouse, findPremium, findPackage, titleFor, titleRank } from '../game/src/catalog.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const GAME_DIR = path.resolve(HERE, '../game');
@@ -69,6 +69,16 @@ for (const p of Object.values(db.players)) {
   for (const h of p.sessions) byTokenHash.set(h, p.id);
   if (p.googleSub) byGoogleSub.set(p.googleSub, p.id);
 }
+// Gelar: lifetime Rupiah of credited top ups. Rebuilt from the order book on every start, so old
+// accounts get their title (migration) and a hand-edited `spent` can't stick. Demo orders only count
+// on a server that is itself in Mode Demo (local testing); a live server never counts them.
+const countsForTitle = (o) => o.status === 'paid' && (o.via === 'midtrans' || (o.via === 'demo' && DEMO_ALLOWED));
+for (const p of Object.values(db.players)) p.spent = 0;
+for (const o of Object.values(db.orders)) {
+  const p = db.players[o.playerId];
+  if (p && countsForTitle(o)) p.spent += Math.max(0, Math.round(Number(o.amount) || 0));
+}
+const titleId = (p) => { const t = titleFor(p.spent || 0); return t ? t.id : null; };
 function newSession(p) {
   const token = crypto.randomBytes(24).toString('hex');
   const h = hashToken(token);
@@ -90,7 +100,7 @@ function cleanName(raw) {
 }
 
 function publicProfile(p) {
-  return { id: p.id, name: p.name, cash: p.cash, berlian: p.berlian, houses: p.houses, permanent: p.permanent, google: !!p.googleSub };
+  return { id: p.id, name: p.name, cash: p.cash, berlian: p.berlian, houses: p.houses, permanent: p.permanent, google: !!p.googleSub, spent: p.spent || 0, title: titleId(p) };
 }
 
 // ---------------------------------------------------------------- http helpers
@@ -166,8 +176,21 @@ function creditOrder(order, how) {
   order.paidAt = new Date().toISOString();
   order.via = how;
   p.berlian += order.berlian;
+  const before = titleId(p);
+  if (countsForTitle(order)) p.spent = (p.spent || 0) + order.amount;
+  const after = titleId(p);
   persist(true);
-  notifyPlayer(p.id, { t: 'wallet', profile: publicProfile(p), note: `+${order.berlian} Berlian masuk` });
+  const up = after && titleRank(after) > titleRank(before) ? after : null;
+  notifyPlayer(p.id, { t: 'wallet', profile: publicProfile(p), note: `+${order.berlian} Berlian masuk`, ...(up ? { titleUp: up } : {}) });
+  if (up) {
+    const name = TITLES[titleRank(up)].name;
+    const sent = new Set();
+    for (const c of clients.values()) {
+      if (c.player.id !== p.id || sent.has(c.room)) continue;
+      sent.add(c.room);
+      broadcast(c.room, { t: 'sys', text: `${p.name} naik gelar jadi ${name}!`, g: up });
+    }
+  }
   return true;
 }
 
@@ -295,7 +318,7 @@ async function api(req, res, url) {
     send(res, 200, { ok: true, online: LOGIN_MODE !== 'off', login: LOGIN_MODE, googleClientId: GOOGLE_CLIENT_ID || null, topup: SERVER_KEY ? (IS_PRODUCTION ? 'midtrans' : 'midtrans-sandbox') : DEMO_ALLOWED ? 'demo' : 'off', players: clients.size });
     return;
   }
-  if (route === 'GET /api/catalog') { send(res, 200, { houses: HOUSES, premium: PREMIUM_ITEMS, packages: TOPUP_PACKAGES }); return; }
+  if (route === 'GET /api/catalog') { send(res, 200, { houses: HOUSES, premium: PREMIUM_ITEMS, packages: TOPUP_PACKAGES, titles: TITLES }); return; }
   if (route === 'POST /api/midtrans/notification') { await handleNotification(req, res); return; }
 
   let body = {};
@@ -464,7 +487,7 @@ wss.on('connection', (ws) => {
       if (now - c.lastChat < 1000) return;
       c.lastChat = now;
       const text = String(msg.text || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 120);
-      if (text) broadcast(c.room, { t: 'chat', from: c.player.name, id: c.player.id, text });
+      if (text) broadcast(c.room, { t: 'chat', from: c.player.name, id: c.player.id, g: titleId(c.player), text });
     }
   });
   ws.on('close', () => {
@@ -486,7 +509,7 @@ setInterval(() => {
     const list = [];
     for (const ws of set) {
       const c = clients.get(ws);
-      if (c && c.state) list.push({ id: c.player.id, n: c.player.name, ...c.state });
+      if (c && c.state) list.push({ id: c.player.id, n: c.player.name, g: titleId(c.player), ...c.state });
     }
     broadcast(roomId, { t: 'snap', ts: now, p: list });
   }
