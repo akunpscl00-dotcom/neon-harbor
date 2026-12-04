@@ -1,0 +1,45 @@
+import { spawn } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os';
+const root = process.cwd();
+const pw = await import('/home/hatch/.npm/_npx/bbb8a2c4738e2b0c/node_modules/playwright-core/index.js');
+const chromium = pw.chromium ?? pw.default.chromium;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const dataDir = fs.mkdtempSync(os.tmpdir() + '/nh-p6b-');
+const server = spawn(process.execPath, [root + '/server/index.js'], { env: { ...process.env, PORT: '18978', DATA_DIR: dataDir, NODE_ENV: 'development', ALLOW_GUEST: '1' }, stdio: 'ignore' });
+await sleep(900);
+const b = await chromium.launch({ executablePath: `${process.env.HOME}/.cache/ms-playwright/chromium_headless_shell-1148/chrome-linux/headless_shell`, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--mute-audio'] });
+const page = await (await b.newContext({ viewport: { width: 720, height: 450 } })).newPage();
+let errs = 0; page.on('pageerror', (e) => { console.log('pageerror', e.message); errs++; });
+page.setDefaultTimeout(600000);
+await page.goto('http://127.0.0.1:18978/', { waitUntil: 'commit' });
+await page.waitForFunction(() => window.neonHarbor && window.neonHarbor.menu && window.neonHarbor.online && window.neonHarbor.online.probed);
+await page.evaluate(() => localStorage.setItem('nh-appearance', JSON.stringify({ g: 'l', skin: 4, hair: 0, top: 'hoodie', sleeve: 'panjang', pants: 'pendek', topColor: 0, pantsColor: 3 })));
+await page.evaluate(() => { document.querySelectorAll('.overlay,#bulletin').forEach((o) => o.remove()); });
+await page.locator('#title-menu button', { hasText: 'Permainan Baru' }).click();
+await page.waitForFunction(() => window.neonHarbor.mode === 'play');
+await sleep(9000);
+const r = await page.evaluate(() => {
+  const g = window.neonHarbor; const me = g.player.body; const H = me.constructor;
+  me.setAppearance(JSON.parse(localStorage.getItem('nh-appearance')));
+  const cam = g.camera; const fx = Math.sin(me.heading), fz = Math.cos(me.heading);
+  const o = new H(g.scene, 'player', me.x + fz * 1.3, me.z - fx * 1.3);
+  o.setAppearance({ g: 'p', skin: 1, hair: 3, top: 'tanktop', sleeve: 'none', pants: 'panjang', topColor: 1, pantsColor: 2 });
+  window.__o = o;
+  document.getElementById('hud').style.visibility = 'hidden';
+  document.querySelectorAll('.big, #hud-big, #dialog, .dialog').forEach((e) => { e.style.display = 'none'; });
+  return { top: me.outfit && me.outfit.top, o: o.outfit.top };
+});
+console.log(JSON.stringify(r));
+await page.evaluate(() => new Promise((res) => {
+  const g = window.neonHarbor; const me = g.player.body; const o = window.__o;
+  for (const el of document.body.children) if (el.tagName !== 'CANVAS' && !el.querySelector('canvas')) el.style.display = 'none';
+  g.paused = true;
+  const fx = Math.sin(me.heading), fz = Math.cos(me.heading);
+  const cx = (me.x + o.x) / 2 + fx * 4.2, cz = (me.z + o.z) / 2 + fz * 4.2;
+  const draw = () => { me.heading = Math.atan2(cx - me.x, cz - me.z); o.heading = Math.atan2(cx - o.x, cz - o.z) + 0.25; for (const h of [me, o]) { h.speed = 0; h.animate(0.016); h.sync(); }
+    g.camera.position.set(cx, 1.9, cz); g.camera.lookAt((me.x + o.x) / 2, 1.0, (me.z + o.z) / 2); g.renderer.render(g.scene, g.camera); };
+  let n = 0; const loop = () => { draw(); if (++n < 30) requestAnimationFrame(loop); else res(); }; loop();
+  const orig = g.renderer.render.bind(g.renderer); g.renderer.render = (sc, cam) => { cam.position.set(cx, 1.9, cz); cam.lookAt((me.x + o.x) / 2, 1.0, (me.z + o.z) / 2); orig(sc, cam); };
+}));
+await sleep(1500);
+await page.screenshot({ path: process.env.OUT, timeout: 600000 });
+await b.close(); server.kill(); console.log('errors', errs); process.exit(0);
