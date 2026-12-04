@@ -4,7 +4,7 @@ import { JOBS, HEIST, LEADERBOARD_REWARDS, GANG_WAR, GANG } from './jobs.js';
 import { GARAGE_MODS, PREMIUM_ITEMS, modCurrency } from './catalog.js';
 import { findCostume } from './costumes.js';
 import { play } from './audio.js';
-import { ONLINE_MISSIONS, OM_COUNT, OM_MULT, OM_MILESTONE, omFixedBase, GANG_AREA, gangTier } from './onlinemissions.js';
+import { ONLINE_MISSIONS, OM_COUNT, OM_MULT, OM_MILESTONE, GANG_AREA, gangTier, omTier, omRewardRange } from './onlinemissions.js';
 
 const esc = (s) => String(s ?? '').replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c]);
 const koin = (n) => `&#9679; ${Number(n).toLocaleString('id-ID')} Koin`;
@@ -66,16 +66,14 @@ export const menuPhase2 = {
     if (!st.allowed) { this.row(body, 'Khusus pemain yang login Google', 'Akun tamu tidak bisa ikut Misi Online.', []); return; }
     const p = document.createElement('p');
     p.className = 'note';
-    p.innerHTML = `Selesaikan berurutan 1&rarr;50, makin tinggi makin susah. Hadiah = ${OM_MULT}x Koin aktivitas yang sama tanpa misi, plus bonus di level ${Object.keys(OM_MILESTONE).join('/')}. Gagal? Ulangi kapan saja, tanpa denda.`;
+    p.innerHTML = `Selesaikan berurutan 1&rarr;50, dari mudah ke sulit: Kerja (1&ndash;15) &rarr; Pekerjaan Kotor (16&ndash;35) &rarr; Perang Geng (36&ndash;50). Panduan lengkap: tombol Panduan / N. Hadiah = ${OM_MULT}x Koin aktivitas yang sama tanpa misi, plus bonus di level ${Object.keys(OM_MILESTONE).join('/')}. Gagal? Ulangi kapan saja, tanpa denda.`;
     body.appendChild(p);
     const running = g.omRun.active;
     if (running) this.row(body, `Sedang jalan: Misi ${running.m.level} ${esc(running.m.name)}`, esc(running.m.brief), [['Batalkan', false, () => { if (running.viaJob) g.jobs.fail('Dibatalkan'); else g.omRun.fail('Dibatalkan'); this.renderShop(); }]]);
     const rewardText = (m) => {
-      const fixed = omFixedBase(m);
-      const bonus = OM_MILESTONE[m.level] ? ` + bonus ${Number(OM_MILESTONE[m.level]).toLocaleString('id-ID')}` : '';
-      if (m.kind === 'job') return `2x bayaran ${esc(m.job)}${bonus}`;
-      if (m.kind === 'heist') return `2x hasil rampok bank${bonus}`;
-      return `${koin(Math.round((fixed * OM_MULT) / 10) * 10)}${bonus}`;
+      const [lo, hi] = omRewardRange(m);
+      const bonus = OM_MILESTONE[m.level] ? ` (termasuk bonus ${Number(OM_MILESTONE[m.level]).toLocaleString('id-ID')})` : '';
+      return `${lo === hi ? koin(lo) : `${koin(lo)}–${hi.toLocaleString('id-ID')}`}${bonus}`;
     };
     const kindName = { job: 'Kerjaan', heist: 'Rampok Bank', geng: 'Geng Saingan', thugs: 'Preman', escape: 'Kabur Polisi', combo: 'Kombo' };
     const show = ONLINE_MISSIONS.filter((m) => m.level >= lvl - 1 && m.level <= lvl + 5);
@@ -83,7 +81,7 @@ export const menuPhase2 = {
     for (const m of show) {
       const done = m.level <= lvl; const next = m.level === lvl + 1;
       const tag = done ? '&#10003; ' : next ? '&#9654; ' : '&#128274; ';
-      this.row(body, `${tag}Misi ${m.level}: ${esc(m.name)}`, `${kindName[m.kind]} · ${esc(m.brief)} · batas ${Math.ceil(m.limitSec / 60)} menit · ${rewardText(m)}`,
+      this.row(body, `${tag}Misi ${m.level}: ${esc(m.name)}`, `${esc(omTier(m.level).name)} · ${kindName[m.kind]} · ${esc(m.brief)} · batas ${Math.ceil(m.limitSec / 60)} menit · ${rewardText(m)}`,
         [[done ? 'Selesai' : next ? 'Mulai' : 'Terkunci', !(next || on.gm) || !!running || !!g.jobs.active, () => { this.closeShop(); g.omRun.start(m.level); }]]);
     }
     if (lvl >= OM_COUNT) this.row(body, 'SEMUA 50 MISI TAMAT!', 'Kamu legenda Port Halcyon.', []);

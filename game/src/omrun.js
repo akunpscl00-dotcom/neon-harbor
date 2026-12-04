@@ -95,7 +95,7 @@ export class OnlineMissionRunner {
       for (let i = 0; i < st.n; i += 1) {
         const ang = (i / st.n) * Math.PI * 2;
         const h = new Human(g.scene, 'thug', at.x + Math.cos(ang) * 6, at.z + Math.sin(ang) * 6, rand);
-        h.setArmed(true, a.m.level >= 25 ? 'uzi' : 'pistol');
+        h.setArmed(true, a.m.level >= 26 ? 'uzi' : 'pistol');
         h.awake = false;
         if (st.kind === 'geng') { h.rival = true; h.setCostume && h.setCostume({ id: 'rival', look: { shirt: '#7a0f2e', jacket: '#1a1a1a', pants: '#111' } }); }
         h.onHurt = () => { for (const e of a.enemies) e.awake = true; };

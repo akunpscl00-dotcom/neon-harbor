@@ -302,3 +302,76 @@ html.touch #title-lang { top: 8px; right: 8px; } html.touch #title-lang button {
 #login .otp-boxes input.otp:focus { border-color: var(--gold); box-shadow: 0 0 8px #ffd23f88; }
 @media (max-width: 420px) { #login .otp-boxes { gap: 5px; } #login .otp-boxes input.otp { width: 38px; height: 48px; font-size: 22px; } }
 #login .note.err { color: #ff8a8a; }
+
+/* Panduan Misi (guide.js, 1.4.1) */
+#ui-guide { border-color: #ffd23f !important; color: #ffd23f !important; }
+#ui-guide .g-ico { display: inline-flex; width: 18px; height: 18px; border-radius: 50%; background: #ffd23f; color: #1a0b24; align-items: center; justify-content: center; font-size: 13px; }
+#ui-guide-next { flex-basis: 100%; pointer-events: auto; cursor: pointer; font-size: 13px; padding: 4px 10px; border-radius: 10px; background: var(--shade); border-left: 3px solid #ffd23f; max-width: 340px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#ui-guide-next b { color: #ffd23f; }
+.guide .panel { width: min(640px, 96vw); max-height: 92vh; padding: 14px 18px; }
+.guide .g-head { display: flex; align-items: center; justify-content: space-between; }
+.guide .g-head h2 { margin: 0; }
+.guide .g-x { font-size: 26px !important; padding: 0 12px !important; line-height: 38px; min-width: 44px; text-align: center !important; }
+.guide .g-tabs { display: flex; gap: 6px; margin: 10px 0; }
+.guide .g-tabs button { flex: 1; font-size: 15px; padding: 9px 10px; text-align: center; letter-spacing: 1px; }
+.guide .g-tabs button.sel { border-color: var(--gold); color: var(--gold); }
+.guide .g-body { max-height: min(60vh, 520px); overflow: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
+.guide .g-tiers { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 12px; margin-bottom: 8px; }
+.guide .g-tiers i { color: #fff6; font-style: normal; }
+.guide .g-tier { padding: 3px 8px; border-radius: 10px; border: 1px solid #fff3; color: #ffffff88; }
+.guide .g-tier.on { color: #1a0b24; font-weight: 800; border-color: transparent; }
+.guide .g-tier.on.t-kerja { background: #7cff6b; } .guide .g-tier.on.t-kotor { background: #ff9f1c; } .guide .g-tier.on.t-geng { background: #ff3b6b; }
+.guide .g-card { border: 2px solid #ffd23f66; border-left-width: 6px; border-radius: 8px; padding: 10px 14px; background: #0006; }
+.guide .g-card.t-kerja { border-color: #7cff6b88; } .guide .g-card.t-kotor { border-color: #ff9f1c88; } .guide .g-card.t-geng { border-color: #ff3b6b88; }
+.guide .g-tag { font-size: 12px; letter-spacing: 1px; color: #ffffffaa; text-transform: uppercase; }
+.guide .g-card h3 { margin: 2px 0 6px; color: var(--gold); font-size: 21px; }
+.guide .g-brief { margin: 0 0 6px; color: #ffffffdd; font-size: 15px; }
+.guide .g-steps { margin: 6px 0; padding-left: 22px; font-size: 16px; line-height: 1.45; }
+.guide .g-steps li { margin: 3px 0; }
+.guide .g-steps li::marker { color: var(--gold); font-weight: 800; }
+.guide .g-meta { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 8px 0; font-size: 15px; }
+.guide .g-where b { color: #ffd23f; } .guide .g-reward b { color: #9bf59b; } .guide .g-reward em { color: #ffffff99; font-size: 12px; font-style: normal; }
+.guide .g-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.guide .g-btns button, .guide .g-row button { font-size: 15px; padding: 10px 14px; min-height: 44px; letter-spacing: 1px; text-align: center; }
+.guide .g-btns .g-go { border-color: var(--gold); color: #1a0b24; background: var(--gold); font-weight: 800; }
+.guide .g-btns .g-go:disabled { opacity: 0.5; }
+.guide .g-btns .g-small { font-size: 13px; opacity: 0.8; }
+.guide .g-note { font-size: 13px; color: #ffffffaa; margin: 8px 0; }
+.guide .g-group { margin: 10px 0 14px; }
+.guide .g-group h3 { margin: 0; font-size: 17px; letter-spacing: 1px; }
+.guide .g-group.t-kerja h3 { color: #7cff6b; } .guide .g-group.t-kotor h3 { color: #ff9f1c; } .guide .g-group.t-geng h3 { color: #ff3b6b; }
+.guide .g-group h3 small { color: #ffffff88; font-size: 12px; margin-left: 6px; letter-spacing: 0; }
+.guide .g-desc { margin: 2px 0 6px; font-size: 13px; color: #ffffffaa; }
+.guide .g-row { display: flex; align-items: center; gap: 10px; padding: 7px 6px; border-bottom: 1px solid #fff1; }
+.guide .g-row .g-ico { width: 24px; height: 24px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; font-size: 13px; }
+.guide .g-row.done .g-ico { background: #7cff6b; color: #0b2a0b; } .guide .g-row.done { opacity: 0.75; }
+.guide .g-row.next { background: #ffd23f1f; border-radius: 6px; outline: 1px solid #ffd23f88; } .guide .g-row.next .g-ico { background: #ffd23f; color: #1a0b24; }
+.guide .g-row.locked { opacity: 0.55; } .guide .g-row.locked .g-ico { background: #fff2; }
+.guide .g-row .g-txt { flex: 1; min-width: 0; font-size: 15px; } .guide .g-row .g-txt small { display: block; color: #ffffff99; font-size: 12px; }
+.guide .g-row .g-st { font-size: 12px; color: #ffffff88; flex-shrink: 0; }
+.guide i.lock { display: inline-block; width: 10px; height: 8px; background: #fffb; border-radius: 2px; position: relative; margin-top: 4px; }
+.guide i.lock::before { content: ''; position: absolute; left: 2px; top: -6px; width: 6px; height: 7px; border: 2px solid #fffb; border-bottom: 0; border-radius: 4px 4px 0 0; box-sizing: border-box; }
+.guide .g-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; margin-top: 10px; font-size: 13px; color: #ffffffbb; }
+.guide .g-foot label { display: flex; align-items: center; gap: 8px; pointer-events: auto; cursor: pointer; }
+.guide .g-foot input { width: 20px; height: 20px; accent-color: #ffd23f; }
+.guide .g-hint { color: #ffffff77; }
+#guide-tour { position: fixed; z-index: 45; right: 26px; top: 168px; width: min(400px, 92vw); background: rgba(20, 10, 34, 0.94); border: 2px solid #ffd23f; border-radius: 10px; padding: 12px 16px; box-shadow: 0 6px 30px #000a; pointer-events: auto; font-family: var(--font); }
+#guide-tour .gt-top { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #ffffffaa; letter-spacing: 1px; text-transform: uppercase; }
+#guide-tour .gt-dots { display: flex; gap: 5px; } #guide-tour .gt-dots i { width: 9px; height: 9px; border-radius: 50%; background: #fff3; } #guide-tour .gt-dots i.done { background: #7cff6b; } #guide-tour .gt-dots i.on { background: #ffd23f; box-shadow: 0 0 6px #ffd23f; }
+#guide-tour h4 { margin: 6px 0 4px; color: #ffd23f; font-size: 20px; }
+#guide-tour p { margin: 0 0 10px; font-size: 15px; line-height: 1.4; }
+#guide-tour .gt-btns { display: flex; justify-content: flex-end; gap: 8px; }
+#guide-tour button { font-family: var(--font); font-size: 15px; padding: 9px 14px; min-height: 42px; border-radius: 6px; border: 2px solid #fff4; background: var(--shade); color: var(--ink); cursor: pointer; }
+#guide-tour button.gt-go { background: #ffd23f; border-color: #ffd23f; color: #1a0b24; font-weight: 800; }
+html.touch #ui-guide-next { font-size: 11px; max-width: 46vw; }
+html.touch #guide-tour { top: auto; right: auto; left: 58%; transform: translateX(-50%); bottom: 46%; width: min(380px, 60vw); padding: 8px 12px; }
+html.touch #guide-tour h4 { font-size: 16px; } html.touch #guide-tour p { font-size: 13px; margin-bottom: 6px; } html.touch #guide-tour button { font-size: 13px; padding: 6px 10px; min-height: 38px; }
+html.touch .guide .panel { padding: 10px 12px; }
+html.touch .guide .g-card h3 { font-size: 17px; } html.touch .guide .g-steps { font-size: 13px; } html.touch .guide .g-body { max-height: 62vh; }
+@media (max-width: 480px) { #guide-tour { width: 92vw; top: 12%; bottom: auto; left: 50%; right: auto; transform: translateX(-50%); } .guide .g-steps { font-size: 14px; } .guide .g-tabs button { font-size: 13px; } }
+#guide-tour p.gt-auto { font-size: 12px; color: #ffffff88; margin: -4px 0 8px; }
+.guide .panel { display: flex; flex-direction: column; overflow: hidden; box-sizing: border-box; }
+.guide .g-body { flex: 1 1 auto; min-height: 0; max-height: none; }
+html.touch .guide .g-body { max-height: none; }
+html.touch .guide .g-head h2 { font-size: 20px; } html.touch .guide .g-tabs { margin: 6px 0; } html.touch .guide .g-tabs button { padding: 6px 8px; font-size: 13px; }
+html.touch .guide .g-foot { margin-top: 6px; }

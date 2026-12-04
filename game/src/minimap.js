@@ -4,6 +4,7 @@ import { getBlock } from './city.js';
 import { PLACES } from './places.js';
 import { STORY } from './missions.js';
 import { vehicles } from './vehicle.js';
+import { tr } from './i18n.js';
 
 const MIN = -CITY.half - 70;
 const SPAN = CITY.size + 140 + CITY.beach;
@@ -194,6 +195,29 @@ export function drawMinimap(canvas, game, _cameraYaw, time) {
     }
     arrow(c, w / 2 + sx, w / 2 + sy, angle + headingRot(h), color, size);
   }
+  // Panduan Misi: gold arrow on the rim pointing at the next mission (or a pulsing ring when it is close)
+  const gp = game.guide && game.guide.pointer();
+  if (gp) {
+    const dx = (gp.x - p.x) * pxPerUnit; const dz = (gp.z - p.z) * pxPerUnit;
+    const sx = dx * cos - dz * sin; const sy = dx * sin + dz * cos;
+    const d = Math.hypot(sx, sy);
+    const pulse = 0.5 + 0.5 * Math.sin(time * 5);
+    if (d > radius - 16) {
+      const ex = w / 2 + (sx / d) * (radius - 8); const ey = w / 2 + (sy / d) * (radius - 8);
+      c.save(); c.shadowColor = '#ffd23f'; c.shadowBlur = 8 + pulse * 8;
+      arrow(c, ex, ey, Math.atan2(sx, -sy), '#ffd23f', 12 + pulse * 2);
+      c.restore();
+      const meters = Math.round(Math.hypot(gp.x - p.x, gp.z - p.z));
+      const lx = w / 2 + (sx / d) * (radius - 34); const ly = w / 2 + (sy / d) * (radius - 34);
+      c.font = 'bold 12px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.lineWidth = 3; c.strokeStyle = '#000c'; const txt = meters >= 1000 ? `${(meters / 1000).toFixed(1)} km` : `${meters} m`;
+      c.strokeText(txt, lx, ly); c.fillStyle = '#ffd23f'; c.fillText(txt, lx, ly);
+    } else {
+      c.strokeStyle = '#ffd23f'; c.lineWidth = 3;
+      c.beginPath(); c.arc(w / 2 + sx, w / 2 + sy, 7 + pulse * 5, 0, Math.PI * 2); c.stroke();
+      blip(c, w / 2 + sx, w / 2 + sy, '#ffd23f', 5, 'dot', '');
+    }
+  }
   // the player: a big white chevron in the middle, always pointing up (the map turns instead)
   arrow(c, w / 2, w / 2, angle + headingRot(heading), '#ffffff', 11);
   // heat paints the rim in police colours
@@ -245,6 +269,8 @@ export function drawFullMap(canvas, game, time) {
   for (const [x, z, color, size, shape, label] of collectBlips(game, time)) blip(c, toMap(x) * k, toMap(z) * k, color, size + 1, shape, label);
   // big map stays north-up; players are arrows pointing where they face
   for (const [x, z, color, size, h] of collectPlayers(game)) arrow(c, toMap(x) * k, toMap(z) * k, headingRot(h), color, size + 1);
+  const gp = game.guide && game.guide.pointer();
+  if (gp) { c.strokeStyle = '#ffd23f'; c.lineWidth = 3; c.beginPath(); c.arc(toMap(gp.x) * k, toMap(gp.z) * k, 11, 0, Math.PI * 2); c.stroke(); c.fillStyle = '#ffd23f'; c.font = 'bold 13px sans-serif'; c.fillText(tr('NEXT', 'BERIKUTNYA'), toMap(gp.x) * k, toMap(gp.z) * k - 16); }
   const p = game.player;
   arrow(c, toMap(p.x) * k, toMap(p.z) * k, headingRot(p.vehicle ? p.vehicle.heading : p.body.heading), '#ffffff', 10);
 }

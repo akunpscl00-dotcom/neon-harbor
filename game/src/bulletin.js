@@ -2,6 +2,16 @@
 // (and any time from the title screen). Add a new entry on top for every update.
 export const BULLETIN = [
   {
+    version: '1.4.1',
+    date: '2026-12-04',
+    title: 'Pilih Karakter, Panduan Misi & Senjata Baru',
+    changes: [
+      'Panduan Misi baru: tombol "Panduan" (atau tombol N) menunjukkan langkah berikutnya, tempat tujuan (sinar emas di kota + panah emas di peta kecil) dan hadiah Koin-nya. Muncul otomatis saat masuk game, bisa dimatikan.',
+      'Misi Online sekarang urut dari mudah ke sulit: level 1–15 Kerja (pelayan, valet, ojek, taksi, ambulans), 16–35 Pekerjaan Kotor (hajar preman, kabur dari polisi, Rampok Bank di level 20/25/30/35), 36–50 Perang Geng lawan geng saingan NPC. Hadiah makin besar di level yang makin tinggi.',
+      'Pemain baru dapat tutorial singkat 5 langkah: jalan, naik mobil, buka Panduan, mulai kerja pertama, lalu Koin & Toko.',
+    ],
+  },
+  {
     version: '1.4.0',
     date: '2026-12-04',
     title: 'Misi Online 50 Level & Wilayah Geng',
