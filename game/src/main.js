@@ -25,6 +25,7 @@ import { EventWorld } from './events.js';
 import { Online } from './net.js';
 import { findPremium } from './catalog.js';
 import { findCostume } from './costumes.js';
+import { JobRunner } from './jobrun.js';
 
 const freshStats = () => ({ missions: 0, carsStolen: 0, carsSold: 0, distance: 0, kills: 0, maxHeat: 0, deaths: 0, busts: 0, playTime: 0 });
 
@@ -52,6 +53,7 @@ class Game {
     this.player = new Player(this, PLACES.safehouse.x, PLACES.safehouse.z + 2);
     this.places = new Places(this);
     this.missions = new Missions(this);
+    this.jobs = new JobRunner(this);
     this.hud = new Hud(this);
     this.menu = new Menu(this);
     this.online = new Online(this);
@@ -102,6 +104,8 @@ class Game {
       else if (this.mode === 'shop') this.menu.closeShop();
     }
     if ((e.code === 'KeyT' || e.code === 'Enter') && this.mode === 'play' && this.online.connected) { e.preventDefault(); this.hud.openChat(); }
+    if (e.code === 'KeyK' && this.mode === 'play') this.menu.openShop('kerja');
+    if (e.code === 'KeyG' && this.mode === 'play') this.menu.openShop('teman');
     if (e.code === 'KeyB' && this.mode === 'play') this.menu.openShop('koin');
     if (e.code === 'KeyJ' && this.mode === 'play') this.menu.openShop('event');
   }
@@ -162,6 +166,7 @@ class Game {
   resetWorld() {
     this.police.reset();
     this.missions.abort('');
+    if (this.jobs) this.jobs.clear();
     for (const v of [...vehicles]) v.remove();
     for (const ped of this.peds.list) ped.remove();
     this.peds.list = [];
@@ -184,6 +189,7 @@ class Game {
     b.group.visible = true;
     b.inVehicle = false;
     this.rig.snapBehind(heading);
+    if (this.online) this.online.wsSend({ t: 'tp' }); // respawn / teleport: tell the anti-cheat it is expected
   }
 
   startPlaying() {
@@ -304,6 +310,7 @@ class Game {
     const car = new Vehicle(this.scene, model, color, p.x + Math.cos(h) * 3.5, p.z - Math.sin(h) * 3.5, h);
     car.keep = true; // traffic never recycles your own car
     car.owned = true;
+    car.applyLook(this.online.carLookFor(model)); // garasi: cat, velg, neon, mesin
     if (this.ownCar && this.ownCar !== car && !this.ownCar.driver) this.ownCar.remove();
     this.ownCar = car;
     this.hud.feed(`${VEHICLES[model].name} datang`);
@@ -401,6 +408,7 @@ class Game {
     this.stepWorld(dt, p);
     this.places.update(dt, this.time);
     this.missions.update(dt);
+    this.jobs.update(dt);
     if (this.mode === 'play') this.hud.district(districtAt(p.x, p.z));
     this.rig.update(dt, p, this.effects.shake);
     this.hud.update(dt, this.rig.yaw, this.time);

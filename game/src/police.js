@@ -81,7 +81,7 @@ export class Police {
       play('heat');
       this.game.stats.maxHeat = Math.max(this.game.stats.maxHeat, next);
     }
-    if (next === 0 && this.level > 0) this.standDown();
+    if (next === 0 && this.level > 0) { this.standDown(); if (this.game.online) this.game.online.wsSend({ t: 'escape' }); }
     this.level = next;
     this.unseen = 0;
   }

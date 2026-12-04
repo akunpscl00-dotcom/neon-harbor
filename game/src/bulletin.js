@@ -2,6 +2,27 @@
 // (and any time from the title screen). Add a new entry on top for every update.
 export const BULLETIN = [
   {
+    version: '1.3.0',
+    date: '2026-12-04',
+    title: 'Update Kerja, PvP, Geng, Garasi & Peringkat',
+    changes: [
+      'Kerjaan baru buat cari Koin: Pelayan Resto, Valet Parkir Hotel (jangan sampai mobil tamu lecet!), Sopir Taksi, Sopir Ambulans (sirine nyala, bawa pasien ke rumah sakit sebelum waktu habis) dan Ojek. Tekan K atau datangi tanda di peta.',
+      'Rampok Bank: bobol brankas 40 detik, langsung bintang 3, kabur sejauh 260 m. Hadiah besar, jeda 30 menit per pemain.',
+      'Perang Geng: tiap hari 20.00 WIB (Sabtu & Minggu juga 15.00), rebut zona di taman. Anggota geng pemenang dapat Koin.',
+      'PvP sekarang aktif. Zona aman (tanpa damage): tempat muncul, rumah sakit, di rumahmu, dan saat hitung mundur maintenance. Pemain baru (< 30 menit main) dilindungi.',
+      'Kalahkan pemain lain: dia menjatuhkan 10% Koin yang dibawa (Berlian & barang tidak pernah hilang). Tidak ada hadiah untuk korban yang sama dalam 10 menit, teman, atau anggota geng sendiri. GM tidak bisa dirampok.',
+      'Preman NPC memberi sedikit Koin.',
+      'Misi Harian: 3 misi tiap hari (reset 00.00 WIB), misalnya selesaikan kerjaan, antar pasien ambulans, kabur dari polisi.',
+      'Peringkat Mingguan (Senin–Minggu WIB): Terkaya, Misi Terbanyak, Pemburu Bos dan Perang Geng. Top 10 ditampilkan, juara 1–3 dapat Koin (juara 1 juga kostum Juara Mingguan). Tidak pernah dihitung dari top up.',
+      'Garasi & Modif: cat, velg, neon kolong dan mesin level 1–3. Cat biasa, velg dan mesin pakai Koin; cat spesial & neon pakai Berlian. Pemain lain lihat modifmu.',
+      'Teman & Geng (tekan G): kirim permintaan teman, lihat siapa online, gabung room teman. Bikin geng (nama, tag, maks 20 anggota) atau gabung geng. Chat geng: ketik /g di depan pesan.',
+      'Tombol Lapor untuk pemain yang kasar atau curang. Chat kasar otomatis disensor (***), spam dibatasi. GM bisa bisukan, kick dan blokir akun.',
+      'Anti-curang: Koin, Berlian, barang dan peluru dicek server. Gerak terlalu cepat / teleport, damage dan tembakan tidak wajar dicatat untuk GM.',
+      'Peta kecil sekarang berputar mengikuti arah kamu (panah putih selalu ke atas), ada tanda N (utara), dan pemain lain tampil sebagai panah kecil (teman hijau, geng biru). Peta besar tetap utara di atas.',
+      'Tidak ada gacha atau kotak acak berbayar.',
+    ],
+  },
+  {
     version: '1.2.0',
     date: '2026-12-04',
     title: 'Update Event, Kostum & Toko 2 Mata Uang',

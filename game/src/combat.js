@@ -23,7 +23,7 @@ export class Combat {
   /** Every person who can be shot right now. */
   targets() {
     const g = this.game;
-    return [...g.peds.list, ...g.police.cops, ...g.missions.enemies, g.player.body, ...(g.eventWorld ? g.eventWorld.targets() : [])];
+    return [...g.peds.list, ...g.police.cops, ...g.missions.enemies, g.player.body, ...(g.eventWorld ? g.eventWorld.targets() : []), ...(g.online ? g.online.pvpTargets() : [])];
   }
 
   /**
@@ -149,6 +149,8 @@ export class Combat {
   hurt(human, amount, attacker, byPlayer) {
     const g = this.game;
     if (human === g.player.body) { g.player.takeDamage(amount); return; }
+    // another player online: the server decides (safe zones, newbie protection, damage caps)
+    if (human.remoteId) { if (byPlayer) { g.online.pvpHit(human.remoteId, g.player.weapon, amount); g.hud.hitMarker(); } return; }
     const killed = human.damage(amount, attacker?.x, attacker?.z);
     if (human.onHurt) human.onHurt(attacker);
     if (byPlayer) {
@@ -156,6 +158,7 @@ export class Combat {
       else if (human.kind === 'ped') g.police.crime(killed ? 'kill' : 'assault', human.x, human.z);
       if (killed) {
         g.stats.kills += 1;
+        if (human.kind === 'thug' && g.online) g.online.wsSend({ t: 'npc', kind: human.rival ? 'rival' : 'thug' }); // Koin kecil, paid by the server
         if (human.kind === 'ped' && Math.random() < 0.6) g.places.dropCash(human.x, human.z, 10 + Math.floor(Math.random() * 40));
       }
     }

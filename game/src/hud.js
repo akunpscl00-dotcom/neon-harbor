@@ -72,6 +72,7 @@ export class Hud {
       el.textContent = text;
       if (badge) { el.style.setProperty('--gc', findTitle(title).color); el.prepend(badge); }
     }
+    if (title === 'geng') el.classList.add('geng'); // chat geng: blue, only the geng sees it
     const log = $('chat-log');
     log.appendChild(el);
     while (log.children.length > 6) log.firstChild.remove();

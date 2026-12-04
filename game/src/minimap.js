@@ -45,6 +45,28 @@ export function paintMap() {
   return paper;
 }
 
+/** A chevron pointing along screen angle `rot` (0 = up). Used for the player and other players. */
+function arrow(c, x, y, rot, color, size) {
+  c.save();
+  c.translate(x, y);
+  c.rotate(rot);
+  c.fillStyle = color;
+  c.strokeStyle = '#000';
+  c.lineWidth = Math.max(1.5, size / 4);
+  c.beginPath();
+  c.moveTo(0, -size);
+  c.lineTo(size * 0.78, size * 0.78);
+  c.lineTo(0, size * 0.33);
+  c.lineTo(-size * 0.78, size * 0.78);
+  c.closePath();
+  c.fill();
+  c.stroke();
+  c.restore();
+}
+
+/** Screen rotation (0 = up on an unrotated, north-up map) for a world heading. */
+const headingRot = (h) => Math.atan2(Math.cos(h), Math.sin(h)) + Math.PI / 2;
+
 function blip(c, x, y, color, size, shape = 'dot', label = '') {
   c.fillStyle = color;
   c.strokeStyle = '#000a';
@@ -77,19 +99,40 @@ function collectBlips(game, time) {
   for (const c of game.police.cops) if (c.alive) list.push([c.x, c.z, flash, 3, 'dot', '', false]);
   if (game.player.vehicle === null) for (const v of vehicles) if (v.mission && !v.wrecked && v !== m.target) list.push([v.x, v.z, '#3fd6c6', 5, 'square', '', true]);
   if (game.eventWorld) list.push(...game.eventWorld.blips());
+  if (game.jobs) list.push(...game.jobs.blips());
   if (game.ownCar && !game.ownCar.wrecked && game.player.vehicle !== game.ownCar) list.push([game.ownCar.x, game.ownCar.z, '#7cff6b', 5, 'square', '', true]);
   return list;
 }
 
-/** Radar in the HUD corner, turned with the camera so forward is up. */
-export function drawMinimap(canvas, game, yaw, time) {
+/** Other players online as small arrows: [x, z, colour, size, heading, clampToRim]. Friends green, geng blue. */
+function collectPlayers(game) {
+  const on = game.online;
+  const out = [];
+  if (!on || !on.remotes) return out;
+  const friends = on.friendIds || new Set();
+  const myGang = on.profile && on.profile.gang ? on.profile.gang.tag : null;
+  for (const r of on.remotes.values()) {
+    if (!r.seen) continue;
+    const friend = friends.has(r.id);
+    const mate = myGang && r.gangTag === myGang;
+    out.push([r.px, r.pz, friend ? '#7cff6b' : mate ? '#38b6ff' : '#f2f2f2', friend || mate ? 6 : 5, r.ph, friend || mate]);
+  }
+  return out;
+}
+
+/**
+ * Radar in the HUD corner, GTA style: it turns with the player's heading (the car's when driving),
+ * so the player arrow always points up; the N badge on the rim shows where north went.
+ */
+export function drawMinimap(canvas, game, _cameraYaw, time) {
   if (!paper) paintMap();
   const c = canvas.getContext('2d');
   const w = canvas.width;
   const p = game.player;
   const zoom = p.vehicle ? 1.3 + Math.min(0.9, Math.abs(p.vehicle.speed) / 40) : 1.25;
   const pxPerUnit = (w / 220) * 1.4 / zoom;
-  const angle = -Math.PI / 2 - Math.atan2(Math.cos(yaw), Math.sin(yaw));
+  const heading = p.vehicle ? p.vehicle.heading : p.body.heading;
+  const angle = -Math.PI / 2 - Math.atan2(Math.cos(heading), Math.sin(heading));
   c.save();
   c.fillStyle = '#1f7f9a';
   c.fillRect(0, 0, w, w);
@@ -119,24 +162,22 @@ export function drawMinimap(canvas, game, yaw, time) {
     }
     blip(c, w / 2 + sx, w / 2 + sy, color, size, shape, label);
   }
-  // the player arrow points the way Nico (or the car) faces
-  const heading = p.vehicle ? p.vehicle.heading : p.body.heading;
-  const rel = angle + Math.atan2(Math.cos(heading), Math.sin(heading));
-  c.save();
-  c.translate(w / 2, w / 2);
-  c.rotate(rel + Math.PI / 2);
-  c.fillStyle = '#ffffff';
-  c.strokeStyle = '#000';
-  c.lineWidth = 2;
-  c.beginPath();
-  c.moveTo(0, -9);
-  c.lineTo(7, 7);
-  c.lineTo(0, 3);
-  c.lineTo(-7, 7);
-  c.closePath();
-  c.fill();
-  c.stroke();
-  c.restore();
+  // other players: small arrows turned with the map
+  for (const [x, z, color, size, h, clamp] of collectPlayers(game)) {
+    const dx = (x - p.x) * pxPerUnit;
+    const dz = (z - p.z) * pxPerUnit;
+    let sx = dx * cos - dz * sin;
+    let sy = dx * sin + dz * cos;
+    const d = Math.hypot(sx, sy);
+    if (d > radius) {
+      if (!clamp) continue;
+      sx = (sx / d) * radius;
+      sy = (sy / d) * radius;
+    }
+    arrow(c, w / 2 + sx, w / 2 + sy, angle + headingRot(h), color, size);
+  }
+  // the player: a big white chevron in the middle, always pointing up (the map turns instead)
+  arrow(c, w / 2, w / 2, angle + headingRot(heading), '#ffffff', 11);
   // heat paints the rim in police colours
   if (game.police.level > 0) {
     c.strokeStyle = Math.floor(time * 3) % 2 ? '#ff2d55cc' : '#2d7bffcc';
@@ -145,10 +186,21 @@ export function drawMinimap(canvas, game, yaw, time) {
     c.arc(w / 2, w / 2, w / 2 - 4, 0, Math.PI * 2);
     c.stroke();
   }
-  c.fillStyle = '#fff';
-  c.font = 'bold 13px sans-serif';
+  // N badge: world north (-z) after the map's rotation, pinned to the rim
+  const nx = w / 2 + (radius - 1) * Math.sin(angle);
+  const ny = w / 2 - (radius - 1) * Math.cos(angle);
+  c.fillStyle = '#111c';
+  c.strokeStyle = '#fff';
+  c.lineWidth = 1.5;
+  c.beginPath();
+  c.arc(nx, ny, 9, 0, Math.PI * 2);
+  c.fill();
+  c.stroke();
+  c.fillStyle = '#ff5a5a';
+  c.font = 'bold 12px sans-serif';
   c.textAlign = 'center';
-  c.fillText('N', w / 2 + Math.sin(-angle) * 0 + (radius - 2) * Math.cos(angle - Math.PI / 2), w / 2 + (radius - 2) * Math.sin(angle - Math.PI / 2) + 4);
+  c.textBaseline = 'middle';
+  c.fillText('N', nx, ny + 0.5);
 }
 
 /** The full map for the pause menu, with a legend. */
@@ -164,6 +216,8 @@ export function drawFullMap(canvas, game, time) {
   const labels = [['Old Port', blockCenter(0) + 40, blockCenter(4)], ['Sundial Heights', blockCenter(4), blockCenter(3)], ['Coral Flats', blockCenter(4), blockCenter(7) + 10], ['Palmera Gardens', blockCenter(7) + 40, blockCenter(3)], ['Brightwater', blockCenter(4), blockCenter(0)], ['Halcyon Beach', 0, CITY.half + 24]];
   for (const [text, x, z] of labels) c.fillText(text, toMap(x) * k, toMap(z) * k);
   for (const [x, z, color, size, shape, label] of collectBlips(game, time)) blip(c, toMap(x) * k, toMap(z) * k, color, size + 1, shape, label);
+  // big map stays north-up; players are arrows pointing where they face
+  for (const [x, z, color, size, h] of collectPlayers(game)) arrow(c, toMap(x) * k, toMap(z) * k, headingRot(h), color, size + 1);
   const p = game.player;
-  blip(c, toMap(p.x) * k, toMap(p.z) * k, '#ffffff', 6, 'dot', '');
+  arrow(c, toMap(p.x) * k, toMap(p.z) * k, headingRot(p.vehicle ? p.vehicle.heading : p.body.heading), '#ffffff', 10);
 }

@@ -8,6 +8,7 @@ import { hasSave, readSave, writeSettings } from './save.js';
 import { drawFullMap } from './minimap.js';
 import { play, volume, setVolumes } from './audio.js';
 import { STORY } from './missions.js';
+import { menuPhase2, PHASE2_TABS, PHASE2_TITLES } from './menu2.js';
 
 const $ = (id) => document.getElementById(id);
 /** "500 Koin + 5 Berlian" for an event reward. */
@@ -36,6 +37,9 @@ const CONTROLS = [
   ['Esc / P', 'Pause menu, map and save'],
   ['B', 'Toko: Koin, Berlian, Makanan, Rumah & Mobil, Top Up'],
   ['J', 'Panel Event (login 7 hari, Berburu, Natal & Tahun Baru, GM)'],
+  ['K', 'Kerja, Rampok Bank & Misi Harian'],
+  ['G', 'Teman & Geng (lapor pemain, gabung room teman)'],
+  ['/g pesan', 'Chat ke geng saja'],
   ['T / Enter', 'Chat (saat Main Online)'],
   ['Touch', 'Left thumb: stick to walk / drive. Right thumb: drag to look. Buttons: Pukul/Tembak, Bidik, Lompat (Rem Tangan), Masuk Mobil / Keluar, Lari, Pakai, Senjata, Isi Peluru / Radio, Klakson. II = pause'],
 ];
@@ -390,6 +394,8 @@ export class Menu {
     $('shop').classList.remove('hidden');
     this.renderShop();
     if (this.shopTab === 'event' && g.online.loggedIn) g.online.events().then(() => this.refreshOpenPanels()).catch(() => {});
+    this.loadPhase2(this.shopTab);
+    if (this.shopTab === 'teman' && g.online.gm) g.online.modCmd('reports');
   }
 
   openHouse(id) {
@@ -410,11 +416,11 @@ export class Menu {
     const g = this.game;
     const on = g.online;
     const body = $('shop-body');
-    $('shop-title').textContent = { koin: 'Toko Koin', berlian: 'Toko Berlian', makanan: 'Warung Makan', rumah: 'Rumah & Mobil', topup: 'Top Up Berlian', event: 'Event' }[this.shopTab];
+    $('shop-title').textContent = { koin: 'Toko Koin', berlian: 'Toko Berlian', makanan: 'Warung Makan', rumah: 'Rumah & Mobil', topup: 'Top Up Berlian', event: 'Event', ...PHASE2_TITLES }[this.shopTab];
     body.innerHTML = '';
     const tabs = document.createElement('div');
     tabs.className = 'shop-tabs';
-    for (const [id, label] of [['koin', 'Koin'], ['berlian', 'Berlian'], ['makanan', 'Makanan'], ['rumah', 'Rumah & Mobil'], ['topup', 'Top Up'], ['event', 'Event']]) {
+    for (const [id, label] of [['koin', 'Koin'], ['berlian', 'Berlian'], ['makanan', 'Makanan'], ['rumah', 'Rumah & Mobil'], ['topup', 'Top Up'], ['event', 'Event'], ...PHASE2_TABS]) {
       const b = document.createElement('button');
       b.textContent = label;
       b.classList.toggle('sel', id === this.shopTab);
@@ -433,7 +439,7 @@ export class Menu {
       m.textContent = this.shopMsg;
       body.appendChild(m);
     }
-    ({ koin: () => this.shopKoin(body), berlian: () => this.shopBerlian(body), makanan: () => this.shopFood(body), rumah: () => this.shopHouses(body), topup: () => this.shopTopup(body), event: () => this.shopEvent(body) })[this.shopTab]();
+    ({ koin: () => this.shopKoin(body), berlian: () => this.shopBerlian(body), makanan: () => this.shopFood(body), rumah: () => this.shopHouses(body), topup: () => this.shopTopup(body), event: () => this.shopEvent(body), kerja: () => this.shopKerja(body), peringkat: () => this.shopBoards(body), garasi: () => this.shopGarage(body), teman: () => this.shopSocial(body) })[this.shopTab]();
     const close = document.createElement('button');
     close.textContent = 'Keluar (Esc)';
     close.style.marginTop = '10px';
@@ -705,7 +711,7 @@ export class Menu {
     this.head(body, 'Bonus Top Up');
     this.row(body, tb.enabled ? `Bonus Top Up +${tb.pct}% AKTIF` : 'Event Bonus Top Up belum aktif', tb.enabled ? `sampai ${tb.to.replace('T', ' ')} WIB` : 'Nanti diumumkan. Bonus top up biasa (+2% s/d +10%) tetap jalan.', []);
 
-    if (ev.gm && on.gm) this.gmPanel(body);
+    if (ev.gm && on.gm) { this.gmPanel(body); this.gmModeration(body); }
   }
 
   gmPanel(body) {
@@ -893,3 +899,5 @@ export class Menu {
 }
 
 export { WEAPONS };
+
+Object.assign(Menu.prototype, menuPhase2);

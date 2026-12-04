@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { Human } from './human.js';
 import { VEHICLES } from './config.js';
-import { findTitle, findSkin } from './catalog.js';
+import { findTitle, findSkin, findMod } from './catalog.js';
 import { findCostume } from './costumes.js';
 
 const TOKEN_KEY = 'neon-harbor.online.token';
@@ -210,9 +210,12 @@ class Remote {
   }
 
   push(ts, s) {
-    if ((s.g || null) !== this.title || s.n !== this.name) { this.title = s.g || null; this.name = s.n; retitle(this.tag, this.name, this.title); }
+    const shown = s.gt ? `[${s.gt}] ${s.n}` : s.n; // geng tag before the name
+    if ((s.g || null) !== this.title || shown !== this.name) { this.title = s.g || null; this.name = shown; retitle(this.tag, this.name, this.title); }
+    this.realName = s.n;
     if ((s.k || null) !== (this.costume || null)) { this.costume = s.k || null; this.body.setCostume(findCostume(this.costume)); }
     this.skin = s.sk ? findSkin(s.sk) : null;
+    this.gangTag = s.gt || null;
     this.buffer.push({ ts, ...s });
     if (this.buffer.length > 20) this.buffer.shift();
   }
@@ -232,18 +235,27 @@ class Remote {
     const inCar = !!c.v && VEHICLES[c.v];
     this.car.visible = !!inCar;
     this.body.group.visible = !inCar;
+    if (!inCar && this.neon) this.neon.visible = false;
     if (inCar) {
       const m = VEHICLES[c.v];
       this.car.scale.set(m.wid ?? 2, m.hgt ?? 1.4, m.len ?? 4.4);
       this.car.position.set(x, (m.hgt ?? 1.4) / 2 + 0.2, z);
       this.car.rotation.y = h;
-      if (c.c) this.car.material.color.set(c.c);
+      const look = c.cl || null;
+      this.car.material.color.set((look && look.p) || c.c || '#ff6f61');
+      if (look && look.n) {
+        if (!this.neon) { this.neon = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55, depthWrite: false })); this.neon.rotation.x = -Math.PI / 2; this.scene.add(this.neon); }
+        this.neon.visible = true; this.neon.material.color.set(look.n);
+        this.neon.scale.set((m.wid ?? 2) + 0.9, (m.len ?? 4.4) + 0.9, 1);
+        this.neon.position.set(x, 0.06, z); this.neon.rotation.z = h;
+      } else if (this.neon) this.neon.visible = false;
     } else {
       Object.assign(this.body, { x, y, z, heading: h, speed: c.sp, aiming: !!c.a });
       this.body.setArmed(c.w && c.w !== 'fists' && c.w !== 'knife', c.w, this.skin);
       this.body.animate(dt);
       this.body.sync();
     }
+    this.px = x; this.pz = z; this.ph = h; this.seen = true; // minimap arrow
     this.tag.position.set(x, y + (inCar ? 3.35 : 2.75), z);
     animateTag(this.tag, dt);
   }
@@ -251,6 +263,7 @@ class Remote {
   remove() {
     this.body.remove();
     this.scene.remove(this.tag, this.car);
+    if (this.neon) this.scene.remove(this.neon);
   }
 }
 
@@ -410,11 +423,11 @@ export class Online {
     const url = this.base.replace(/^http/, 'ws') + '/ws';
     const ws = new WebSocket(url);
     this.ws = ws;
-    ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', token: this.token }));
+    ws.onopen = () => { ws.send(JSON.stringify({ t: 'hello', token: this.token, ...(this.joinFriend ? { join: this.joinFriend } : {}) })); this.joinFriend = null; };
     ws.onmessage = (e) => this.onMessage(JSON.parse(e.data));
     ws.onclose = (ev) => {
       this.ws = null;
-      if ([4003, 4004, 4005, 4006].includes(ev.code)) this.wantOnline = false;
+      if ([4003, 4004, 4005, 4006, 4007, 4008].includes(ev.code)) this.wantOnline = false; // 4007 ban, 4008 kick: no auto reconnect
       if (ev.code === 4006) this.game.hud.big('SEDANG MAINTENANCE', 'Progresmu sudah disimpan. Main offline dulu ya, nanti online lagi.'); // not allowed: don't keep retrying
       const was = this.connected;
       this.connected = false;
@@ -440,6 +453,8 @@ export class Online {
       this.setProfile(m.profile);
       g.hud.online(this);
       g.hud.feed(`Online di room ${m.room}`);
+      if (m.near && g.mode === 'play') { g.placePlayer(m.near.x + 4, m.near.z + 4, 0); g.hud.feed('Kamu masuk ke room temanmu'); }
+      this.loadSocial().catch(() => {});
     } else if (m.t === 'snap') {
       this.clockOffset = m.ts - Date.now();
       const seen = new Set();
@@ -447,7 +462,7 @@ export class Online {
         if (s.id === this.myId) continue;
         seen.add(s.id);
         let r = this.remotes.get(s.id);
-        if (!r) { r = new Remote(g.scene, s.id, s.n, s.g); this.remotes.set(s.id, r); }
+        if (!r) { r = new Remote(g.scene, s.id, s.n, s.g); r.body.remoteId = s.id; this.remotes.set(s.id, r); }
         r.push(m.ts, s);
       }
       for (const [id, r] of this.remotes) if (!seen.has(id)) { r.remove(); this.remotes.delete(id); }
@@ -456,7 +471,8 @@ export class Online {
       const r = this.remotes.get(m.id);
       if (r) { r.remove(); this.remotes.delete(m.id); }
     } else if (m.t === 'chat') {
-      g.hud.chat(m.from, m.text, m.id === this.myId, m.g, !!m.gm);
+      if (m.ch === 'geng') g.hud.chat(`[${m.tag}] ${m.from || ''}`, m.text, m.id === this.myId, 'geng', false);
+      else g.hud.chat(m.from, m.text, m.id === this.myId, m.g, !!m.gm);
     } else if (m.t === 'sys') {
       g.hud.chat('', m.text, false, m.g);
     } else if (m.t === 'wallet') {
@@ -486,6 +502,27 @@ export class Online {
         g.hud.feed(`MAINTENANCE dalam ${txt}: ${m.maintenance.message || ''}`);
         if (left === 300 || left === 60 || left === 10 || this.maintFirst !== m.maintenance.startsAt) { this.maintFirst = m.maintenance.startsAt; g.hud.big('MAINTENANCE SEBENTAR LAGI', `Server update dalam ${txt}. Progresmu disimpan otomatis.`); }
       }
+    } else if (m.t === 'hurt') {
+      // another player hit us (the server already checked safe zones, caps, newbie protection)
+      if (g.mode === 'play') { g.player.takeDamage(m.dmg); g.hud.feed(`Diserang ${m.from}`); }
+    } else if (m.t === 'killed') {
+      if (m.profile) this.setProfile(m.profile);
+      if (m.lost) g.addMoney(-m.lost);
+      g.hud.big('KAMU DIKALAHKAN', `oleh ${m.by}${m.lost ? `, ${m.lost.toLocaleString('id-ID')} Koin jatuh` : ''}`);
+      if (g.player.body.alive) { g.player.body.health = 0; g.player.body.alive = false; g.onDeath(); }
+    } else if (m.t === 'pvp') {
+      const why = { safe: 'Zona aman: tidak bisa menyerang di sini', newbie: 'Pemain baru masih dilindungi', gm: 'GM tidak bisa diserang', maint: 'Maintenance: PvP mati', house: 'Dia di dalam rumah' }[m.blocked] || `Serangan ditolak (${m.blocked})`;
+      if (Date.now() - (this.pvpNote || 0) > 3000) { this.pvpNote = Date.now(); g.hud.feed(why); }
+    } else if (m.t === 'kicked') {
+      this.wantOnline = false;
+      g.hud.big(m.ban ? 'AKUN DIBLOKIR' : 'DIKELUARKAN GM', m.reason || '');
+    } else if (m.t === 'reportres') {
+      g.hud.feed(m.error ? `Lapor gagal: ${m.error}` : 'Laporan terkirim ke GM. Terima kasih!');
+    } else if (m.t === 'social') {
+      g.hud.feed(m.note);
+      this.loadSocial().then(() => g.menu.refreshOpenPanels()).catch(() => {});
+    } else if (m.t === 'gmres' && m.reports) {
+      this.modData = m; g.menu.refreshOpenPanels();
     } else if (m.t === 'gmres') {
       g.hud.feed(m.error ? `GM: ${m.error}` : `GM: perintah "${m.op}" berhasil${m.count ? ` (${m.count} pemain)` : ''}`);
     }
@@ -531,8 +568,45 @@ export class Online {
   async wearSkin(weapon, id) { return this.request('POST', '/api/skin/wear', { weapon, id }); }
 
   sendChat(text) {
-    if (this.ws && this.connected && text.trim()) this.ws.send(JSON.stringify({ t: 'chat', text }));
+    if (!this.ws || !this.connected || !text.trim()) return;
+    // "/g pesan" goes to the geng only
+    const gm = /^\/g\s+(.+)/i.exec(text.trim());
+    this.ws.send(JSON.stringify(gm ? { t: 'chat', ch: 'geng', text: gm[1] } : { t: 'chat', text }));
   }
+
+  // ---- phase 2: PvP, social, garage, missions, boards, moderation
+  /** Other players' bodies the player's weapons can hit (on foot, online only). */
+  pvpTargets() { return this.connected ? [...this.remotes.values()].map((r) => r.body).filter((b) => b.group.visible) : []; }
+  pvpHit(id, weapon, dmg) {
+    const now = Date.now();
+    if (now - (this.lastHit || 0) < 60) return; // the server caps fire rate too
+    this.lastHit = now;
+    this.wsSend({ t: 'hit', id, w: weapon, dmg: Math.round(dmg) });
+  }
+  report(id, reason, note = '') { this.wsSend({ t: 'report', id, reason, note }); }
+  get friendIds() { return new Set((this.socialState ? this.socialState.friends : []).map((f) => f.id)); }
+  get war() { return this.socialState ? this.socialState.war : null; }
+  async loadSocial() { const j = await this.request('GET', '/api/social'); this.socialState = j; return j; }
+  async socialOp(path, body = {}) {
+    const j = await this.request('POST', `/api/${path}`, { ...body, cash: Math.floor(this.game.money) });
+    if (j.social) this.socialState = j.social;
+    if (j.profile && Number.isFinite(j.profile.cash)) this.game.money = j.profile.cash;
+    return j;
+  }
+  joinRoomOf(friendId) { this.joinFriend = friendId; this.wantOnline = true; if (this.ws) this.ws.close(); else this.connect(); }
+  async daily() { const j = await this.request('GET', '/api/daily'); this.dailyState = j.daily; return j.daily; }
+  async claimDaily(id) { const j = await this.request('POST', '/api/daily/claim', { id, cash: Math.floor(this.game.money) }); this.dailyState = j.daily; if (j.grant && j.grant.cash) this.game.addMoney(j.grant.cash); return j; }
+  async boards() { const j = await this.request('GET', '/api/leaderboard'); this.boardState = j; return j; }
+  async buyMod(id) { const j = await this.request('POST', '/api/garage/buy', { id, cash: Math.floor(this.game.money) }); if (j.profile && Number.isFinite(j.profile.cash)) this.game.money = j.profile.cash; return j; }
+  async setMods(car, set) { return this.request('POST', '/api/garage/set', { car, set }); }
+  /** Own car's look from the profile's garage mods: { p, r, n, e } or null. */
+  carLookFor(model) {
+    const m = this.profile && this.profile.carMods ? this.profile.carMods[model] : null;
+    if (!m) return null;
+    const col = (id) => (id && findMod(id) ? findMod(id).color : null);
+    return { p: col(m.paint), r: col(m.rims), n: col(m.neon), e: m.engine && findMod(m.engine) ? findMod(m.engine).level : 0 };
+  }
+  modCmd(op, extra = {}) { this.wsSend({ t: 'gm', op, ...extra }); }
 
   update(dt) {
     const g = this.game;
@@ -550,6 +624,7 @@ export class Online {
       t: 's', x: +p.x.toFixed(2), z: +p.z.toFixed(2), y: +(v ? 0 : p.body.y).toFixed(2),
       h: +(v ? v.heading : p.body.heading).toFixed(3), sp: +(v ? Math.abs(v.speed) : p.body.speed || 0).toFixed(2),
       v: v ? v.modelId : null, c: v ? v.color : null, w: p.weapon, a: p.body.aiming ? 1 : 0,
+      in: !v && g.places && g.places.houses.some((hh) => g.houses.has(hh.id) && Math.hypot(hh.x - p.x, hh.z - p.z) < 3) ? 1 : 0, // at your own house = inside (safe zone) hp: Math.round(p.body.health),
     }));
   }
 

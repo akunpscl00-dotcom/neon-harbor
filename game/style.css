@@ -267,3 +267,18 @@ html.touch .gelar-prog small { font-size: 11px; }
 .bulletin .b-title { font-weight: 800; margin: 2px 0; } .bulletin li { margin: 3px 0; font-size: 15px; }
 .legal-links a { color: #8fd3ff; }
 #ui-event { pointer-events: auto; }
+
+/* phase 2: peringkat, teman, lapor, moderasi */
+.shop-tabs { flex-wrap: wrap; }
+.shop-tabs.sub button { font-size: 13px; padding: 4px 8px; }
+.boards { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; margin: 6px 0; }
+.board { border: 1px solid #fff3; border-radius: 6px; padding: 8px; background: #0007; }
+.board h4 { margin: 0; color: #ffd23f; } .board small { color: #bbb; font-size: 12px; }
+.board ol { list-style: none; padding: 0; margin: 6px 0 0; font-size: 14px; }
+.board li { display: flex; gap: 6px; padding: 2px 0; border-bottom: 1px solid #fff1; } .board li span { margin-left: auto; color: #7cff6b; }
+.board li b { width: 18px; color: #ffd23f; } .board li.me { background: #ffd23f22; } .board li.empty { color: #888; }
+.board p.me { margin: 4px 0 0; font-size: 13px; color: #ffd23f; }
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #666; margin-right: 6px; } .dot.on { background: #7cff6b; box-shadow: 0 0 6px #7cff6b; }
+.gm-panel.report { border-color: #ffb703; background: #2a1a00dd; margin-bottom: 8px; }
+.gm-panel.mod { border-color: #ff3b3b; }
+#chat-log .geng { color: #9fd8ff; } #chat-log .geng b { color: #38b6ff; }
