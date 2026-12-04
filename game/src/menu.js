@@ -15,6 +15,7 @@ import { SkinPreview } from './skinpreview.js';
 import { weaponFx } from './weaponmodels.js';
 import { showAccount } from './account.js';
 import { serverChoice, setServerChoice, pingClass } from './net.js';
+import { canShowInstall, installGame, onInstallChange } from './install.js';
 
 const $ = (id) => document.getElementById(id);
 /** "500 Koin + 5 Berlian" for an event reward. */
@@ -75,6 +76,7 @@ export class Menu {
       ] : []),
       ...(on && on.loginMode === 'google' && on.loggedIn
         ? [[tr(`Log out (${on.profile.name})`, `Keluar akun (${on.profile.name})`), () => this.logout(), false]] : []),
+      ...(canShowInstall() ? [[tr('Install Game', 'Instal Game'), () => this.doInstall(), false]] : []),
       [tr('Change Character', 'Ubah Karakter'), () => showCharacter(this.game, () => this.showTitle()), false],
       [tr('Patch Notes', 'Info Pembaruan'), () => this.openBulletin(), false],
       [tr('Terms & Policies', 'Syarat & Kebijakan'), () => window.open('legal/syarat.html', '_blank', 'noopener'), false],
@@ -98,6 +100,21 @@ export class Menu {
     this.accountLine();
     this.maintLine();
     this.langPill();
+    this.installPill();
+  }
+
+  /** Small "Instal Game" pill at the top-left of the title screen (hidden when already installed). */
+  installPill() {
+    if (!this.installWired) { this.installWired = true; onInstallChange(() => { if (this.game.mode === 'title' && !$('title').classList.contains('hidden')) this.showTitle(); }); }
+    let el = $('title-install');
+    if (!canShowInstall()) { if (el) el.remove(); return; }
+    if (!el) { el = document.createElement('button'); el.id = 'title-install'; $('title').prepend(el); el.addEventListener('click', () => { play('click'); this.doInstall(); }); }
+    el.innerHTML = `<i class="dl"></i>${tr('Install Game', 'Instal Game')}`;
+  }
+
+  async doInstall() {
+    const r = await installGame();
+    if (r === 'accepted') this.showTitle();
   }
 
   /** Always-visible language switch at the top of the title screen: [Indonesia | English]. */

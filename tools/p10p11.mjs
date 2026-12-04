@@ -33,7 +33,7 @@ try {
     await page.evaluate(() => { const g = window.neonHarbor; g.render = () => {}; });
     await page.evaluate(() => { for (const id of ['bulletin', 'charpick', 'guide']) { const e = document.getElementById(id); if (e) e.remove(); } });
     // p10: each tier alone, then all four together for comparison
-    const tiers = [['legend', 'Rani', 'LEGEND Rani masuk kota'], ['mythic', 'Dimas', 'MYTHIC Dimas masuk kota'], ['cogm', 'Rudi', 'Co-GM1 Rudi masuk kota'], ['gm', 'NEWONE', 'GM NEWONE (pembuat game) masuk kota']];
+    const tiers = [['plain', 'Ratih', 'Ratih Memasuki Kota'], ['legend', 'Rani', 'LEGEND Rani Memasuki Kota'], ['mythic', 'Dimas', 'MYTHIC Dimas Memasuki Kota'], ['cogm', 'Rudi', 'Co-GM1 Rudi Memasuki Kota'], ['gm', 'NEWONE', 'GM NEWONE Memasuki Kota']];
     for (const [tier, n, text] of tiers) {
       await page.evaluate(async ([ent, n, text]) => { document.getElementById('entrance-layer')?.remove(); const m = await import('./src/entrance.js'); m.showEntranceBanner({ ent, n, text, hold: true }); }, [tier, n, text]);
       await sleep(900);
@@ -44,6 +44,14 @@ try {
     await page.evaluate(async (list) => { document.getElementById('entrance-layer')?.remove(); const m = await import('./src/entrance.js'); for (const [ent, n, text] of list) m.showEntranceBanner({ ent, n, text, hold: true }); }, tiers);
     await sleep(900);
     await page.screenshot({ path: path.join(outDir, `p10-masuk-perbandingan-${tag}.png`) });
+    const kick = await page.evaluate(() => [document.querySelector('.entrance-cogm small')?.textContent, document.querySelector('.entrance-gm small')?.textContent, document.querySelector('.entrance-gm .ent-text')?.textContent]);
+    ok(kick[0] === 'WAKIL GM 1' && kick[1] === 'GAME MASTER' && /GM NEWONE Memasuki Kota$/.test(kick[2] || '') && !/pembuat/.test(kick[2] || ''), `${tag}: kickers WAKIL GM 1 / GAME MASTER, GM text "GM NEWONE Memasuki Kota"`);
+    ok(await page.evaluate(() => { const e = document.querySelector('.entrance-plain'); return !!e && e.textContent === 'Ratih Memasuki Kota' && !e.querySelector('b,small,svg'); }), `${tag}: plain toast shows only "Ratih Memasuki Kota"`);
+    await page.evaluate(async () => { const m = await import('./src/entrance.js'); for (const n of ['A1', 'A2', 'A3', 'A4', 'A5']) m.showEntranceBanner({ ent: 'plain', n, text: `${n} Memasuki Kota`, hold: true }); });
+    ok(await page.evaluate(() => document.querySelectorAll('.entrance-plain').length <= 3), `${tag}: max 3 plain toasts visible at once`);
+    await page.evaluate(() => document.querySelectorAll('.entrance-plain').forEach((e, i, a) => { if (i < a.length - 1) e.remove(); }));
+    await page.evaluate(() => { const e = document.querySelector('.entrance-plain'); if (e) e.textContent = 'Ratih Memasuki Kota'; });
+    ok(await page.evaluate(async () => { const m = await import('./src/entrance.js'); const i = await import('./src/i18n.js'); const was = i.getLang(); if (was !== 'en') i.toggleLang(); const en = m.entranceText('GM NEWONE Memasuki Kota'); if (was !== 'en') i.toggleLang(); return en === 'GM NEWONE Joined In Game' && m.entranceText('Ratih Memasuki Kota') === 'Ratih Memasuki Kota'; }), `${tag}: ID "Memasuki Kota", EN "Joined In Game"`);
     const fits = await page.evaluate(() => [...document.querySelectorAll('.entrance')].every((e) => e.getBoundingClientRect().right <= window.innerWidth + 1));
     ok(fits, `${tag}: banners fit the screen width`);
     await page.evaluate(() => document.getElementById('entrance-layer')?.remove());

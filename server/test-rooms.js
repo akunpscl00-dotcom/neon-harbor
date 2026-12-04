@@ -9,19 +9,22 @@ export async function testRoomsAndEntrance(ok, { call, waitUp, startServer, goog
   ok(entranceTier({ gm: true, coGm: 2, title: 'mythic' }) === 'gm', 'entrance: GM beats Co-GM/MYTHIC');
   ok(entranceTier({ coGm: 1, title: 'mythic' }) === 'cogm', 'entrance: Co-GM beats MYTHIC');
   ok(entranceTier({ title: 'mythic' }) === 'mythic' && entranceTier({ title: 'legend' }) === 'legend', 'entrance: MYTHIC / LEGEND tiers');
-  ok(entranceTier({ title: 'master' }) === null && entranceTier({ title: 'elite' }) === null && entranceTier({}) === null, 'entrance: other titles keep the plain line');
+  ok(['master', 'pro', 'elite', 'newbie', null].every((t) => entranceTier({ title: t }) === 'plain') && entranceTier({}) === 'plain', 'entrance: below LEGEND (none/NEWBIE/ELITE/PRO/MASTER) = plain name-only toast');
   const last = new Map();
   const t0 = 1_000_000;
   let r = entranceMessage({ id: 'a', name: 'NEWONE', tier: 'gm', title: 'gm' }, last, t0);
-  ok(r.fancy && r.msg.ent === 'gm' && r.msg.text === 'GM NEWONE (pembuat game) masuk kota' && r.msg.g === 'gm', 'GM entrance: fancy, "GM NEWONE (pembuat game) masuk kota"');
+  ok(r.fancy && r.msg.ent === 'gm' && r.msg.text === 'GM NEWONE Memasuki Kota' && r.msg.g === 'gm', 'GM entrance: fancy, "GM NEWONE Memasuki Kota"');
   r = entranceMessage({ id: 'a', name: 'NEWONE', tier: 'gm', title: 'gm' }, last, t0 + 60_000);
-  ok(!r.fancy && !r.msg.ent && /masuk kota/.test(r.msg.text), 'reconnect within 10 min: plain line, no effect');
+  ok(!r.fancy && !r.msg.ent && /Memasuki Kota/.test(r.msg.text), 'reconnect within 10 min: plain line, no effect');
   r = entranceMessage({ id: 'a', name: 'NEWONE', tier: 'gm', title: 'gm' }, last, t0 + ENTRANCE_THROTTLE_MS + 1);
   ok(r.fancy && r.msg.ent === 'gm', 'after 10 min the effect plays again');
-  r = entranceMessage({ id: 'b', name: 'Andi', tier: null, title: null }, last, t0);
-  ok(!r.fancy && r.msg.text === 'Andi masuk kota' && !r.msg.ent && !r.msg.g, 'no title: plain "Andi masuk kota"');
+  r = entranceMessage({ id: 'b', name: 'Ratih', tier: 'plain', title: 'master' }, last, t0);
+  ok(r.fancy && r.msg.ent === 'plain' && r.msg.text === 'Ratih Memasuki Kota' && !r.msg.g, 'below LEGEND: toast "Ratih Memasuki Kota", no title tag/colour');
+  r = entranceMessage({ id: 'b', name: 'Ratih', tier: 'plain', title: 'master' }, last, t0 + 60_000);
+  ok(!r.fancy && !r.msg.ent && r.msg.text === 'Ratih Memasuki Kota', 'plain toast also throttled 10 min (chat line only on reconnect)');
   r = entranceMessage({ id: 'c', name: 'Rudi', tier: 'cogm', title: 'cogm2', coGm: 2 }, last, t0);
-  ok(r.fancy && r.msg.ent === 'cogm' && r.msg.text === 'Co-GM2 Rudi masuk kota', 'Co-GM entrance text + tier');
+  ok(r.fancy && r.msg.ent === 'cogm' && r.msg.text === 'Co-GM2 Rudi Memasuki Kota', 'Co-GM entrance text + tier');
+  ok(r.msg.k === 2, 'Co-GM entrance carries its number (WAKIL GM 2 kicker)');
 
   console.log('--- Pilih Server (Server 1-1 .. 1-10)');
   const port = 18981;
@@ -71,13 +74,13 @@ export async function testRoomsAndEntrance(ok, { call, waitUp, startServer, goog
     ok(m && m.room === '1-3', 'GM can enter a full server');
     await sleep(300);
     const seen = w0.msgs.find((x) => x.t === 'sys' && x.ent === 'gm');
-    ok(seen && /GM NEWONE \(pembuat game\) masuk kota/.test(seen.text) && seen.id === gm.j.profile.id, 'room sees the GM entrance with effect tier');
+    ok(seen && /GM NEWONE Memasuki Kota/.test(seen.text) && seen.id === gm.j.profile.id, 'room sees the GM entrance with effect tier');
     ok(wg.msgs.some((x) => x.t === 'sys' && x.ent === 'gm'), 'the GM sees their own entrance too');
     wg.close(); await sleep(300);
     const wg2 = await open(gm.j.token, '1-3'); socks.push(wg2);
     await welcome(wg2); await sleep(300);
     const again = w0.msgs.filter((x) => x.t === 'sys' && /GM NEWONE/.test(x.text));
     ok(again.length >= 2 && !again[again.length - 1].ent, 'GM reconnect within 10 min: plain line only');
-    ok(w0.msgs.some((x) => x.t === 'sys' && x.text === 'Pemain1 masuk kota' && !x.ent), 'player without title: plain line, no effect');
+    ok(w0.msgs.some((x) => x.t === 'sys' && x.text === 'Pemain1 Memasuki Kota' && (!x.ent || x.ent === 'plain') && !x.g), 'player without title: plain name-only notice, no title/effects');
   } finally { for (const w of socks) { try { w.close(); } catch { /* */ } } s.child.kill(); await sleep(300); }
 }

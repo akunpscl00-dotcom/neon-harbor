@@ -11,10 +11,11 @@ export const BULLETIN = [
       'Pilih cara bayar dulu, total sudah termasuk biaya admin yang ditampilkan: layar Top Up menunjukkan Harga paket + Biaya admin = Total bayar untuk tiap cara bayar. Scan QRIS paling murah. Bonus, promo dan gelar tetap dihitung dari harga paket.',
       'Kode bayar / halaman bayar berlaku sekitar 24 jam. Kalau lewat, pesanan batal sendiri dan tidak ada yang terpotong.',
       'Co-GM: Koin dan Berlian sekarang tampil penuh (\u221e) dan bisa dipakai belanja untuk diri sendiri, termasuk makanan, peluru, garasi dan bikin geng. Tetap tidak bisa diberikan ke pemain lain.',
-      'Gelar Co-GM1 sampai Co-GM5 sekarang lebih keren dari MYTHIC: plat tosca bercahaya, kilau perak berjalan, perisai bintang dan kilauan kecil. GM tetap yang paling atas.',
+      'Gelar Co-GM1 sampai Co-GM6 sekarang lebih keren dari MYTHIC: plat tosca bercahaya, kilau perak berjalan, perisai bintang dan kilauan kecil. GM tetap yang paling atas.',
       'GM: Koin & Berlian tampil \u221e, belanja gratis.',
-      'Efek masuk kota untuk LEGEND, MYTHIC, Co-GM & GM: makin tinggi gelarnya makin keren efeknya. Pilih "Efek senjata: Rendah" di Pengaturan kalau HP berat.',
+      'Pemberitahuan saat pemain masuk: semua pemain muncul kecil "Nama Memasuki Kota". LEGEND, MYTHIC, Co-GM (Wakil GM 1-6) & GM dapat efek khusus, makin tinggi gelarnya makin keren. LEGEND & MYTHIC pakai suara singkat, Co-GM & GM suara lebih meriah. Pilih "Efek senjata: Rendah" di Pengaturan kalau HP berat.',
       'Pilih Server + indikator ping: pilih sendiri Server 1-1 sampai 1-10 (maks 25 pemain per server) dengan bar keramaian (hijau sepi, kuning ramai, merah hampir penuh) dan ping dalam ms. Ada juga pilihan Otomatis.',
+      'Tombol Instal Game di menu awal: pasang Neon Harbor di layar utama HP, biar bisa dibuka kayak aplikasi dengan layar penuh. Kalau tombolnya cuma munculin petunjuk, ikuti langkahnya (Chrome: menu \u22ee > Instal aplikasi, iPhone Safari: Bagikan > Tambah ke Layar Utama).',
     ],
   },
   {

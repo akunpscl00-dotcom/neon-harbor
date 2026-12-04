@@ -160,8 +160,8 @@ export const titleFor = (spent) => {
 /** GM: the game's creator. Not for sale, outranks Mythic; the server gives it only to the owner's account. */
 export const GM_TITLE = { id: 'gm', name: 'GM', color: '#8b0000', edge: '#ff4d4d', label: 'merah gelap', gm: true };
 // NEWBIE (below) is included so every UI can draw it; titleRank() still ignores it (it never counts as a "naik gelar")
-// Co-GM1..Co-GM5: moderators picked by the owner (env CO_GM_EMAILS, server only). Below GM, above MYTHIC.
-export const CO_GM_TITLES = [1, 2, 3, 4, 5].map((n) => ({ id: `cogm${n}`, name: `Co-GM${n}`, color: '#19c9c0', edge: '#8ff8f0', label: 'teal', cogm: n }));
+// Co-GM1..Co-GM6: moderators picked by the owner (env CO_GM_EMAILS, server only). Below GM, above MYTHIC.
+export const CO_GM_TITLES = [1, 2, 3, 4, 5, 6].map((n) => ({ id: `cogm${n}`, name: `Co-GM${n}`, color: '#19c9c0', edge: '#8ff8f0', label: 'teal', cogm: n }));
 export const findTitle = (id) => (id === GM_TITLE.id ? GM_TITLE : id === 'newbie' ? NEWBIE_TITLE : CO_GM_TITLES.find((t) => t.id === id) || TITLES.find((t) => t.id === id) || null);
 export const titleRank = (id) => TITLES.findIndex((t) => t.id === id); // -1 = none
 /** Next title above this total, or null at the top. */

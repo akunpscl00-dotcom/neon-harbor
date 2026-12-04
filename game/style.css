@@ -518,3 +518,19 @@ html.touch .guide .g-foot { margin-top: 6px; }
 #server-picker button.server-row .sv-status { font-size: 11px; letter-spacing: 0; min-width: 44px; }
 #server-picker button.server-row .sv-ping { font-size: 11px; letter-spacing: 0; min-width: 40px; }
 #server-picker button.server-row .sv-count { min-width: 44px; }
+
+/* Instal Game (v1.4.2) */
+#title-install { position: absolute; top: 14px; left: 14px; z-index: 5; pointer-events: auto; display: flex; align-items: center; gap: 8px; font-family: var(--font); font-size: 15px; font-weight: bold; letter-spacing: 1px; padding: 8px 16px; border-radius: 999px; border: 2px solid #4ff3ff; background: rgba(20, 10, 34, 0.85); color: #4ff3ff; cursor: pointer; box-shadow: 0 0 10px #4ff3ff66; }
+#title-install .dl { display: inline-block; width: 12px; height: 14px; position: relative; border-bottom: 3px solid currentColor; box-sizing: border-box; }
+#title-install .dl::before { content: ''; position: absolute; left: 4px; top: 0; width: 3px; height: 8px; background: currentColor; }
+#title-install .dl::after { content: ''; position: absolute; left: 1px; top: 5px; width: 6px; height: 6px; border-right: 3px solid currentColor; border-bottom: 3px solid currentColor; transform: rotate(45deg); }
+html.touch #title-install { top: 8px; left: 8px; font-size: 13px; padding: 6px 12px; }
+@media (max-width: 480px) { #title-install { top: 58px; right: auto; } html.touch #title-install { top: 50px; } }
+.install-help .panel { max-width: 480px; width: 92vw; }
+.install-steps { padding-left: 20px; margin: 10px 0; color: var(--ink); line-height: 1.45; font-size: 15px; }
+.install-steps li { margin: 8px 0; opacity: 0.8; }
+.install-steps li.now { opacity: 1; color: #fff; border-left: 3px solid var(--gold); padding-left: 8px; margin-left: -11px; }
+.install-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 80; background: rgba(20, 10, 34, 0.95); border: 2px solid #4ff3ff; color: #fff; padding: 10px 18px; border-radius: 10px; font-family: var(--font); font-size: 15px; }
+
+.entrance-cogm small { display: block; font-size: 12px; letter-spacing: 6px; color: #d9f6ff; text-shadow: 0 0 6px #8ff8f0; }
+.entrance-plain { background: rgba(20, 20, 28, .72); border: 1px solid #ffffff33; color: #e8e8ee; padding: 4px 12px; border-radius: 6px; font-size: 12px; font-weight: 500; }

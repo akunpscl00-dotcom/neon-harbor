@@ -12,6 +12,10 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Neon Harbor">
 <link rel="stylesheet" href="./style.css">
+<script>/* Instal Game: keep Chrome's install prompt for our own button (see src/install.js) */
+window.__nhInstall = { evt: null, installed: false, subs: [] };
+addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); window.__nhInstall.evt = e; window.__nhInstall.subs.forEach(function (f) { f(); }); });
+addEventListener('appinstalled', function () { window.__nhInstall.installed = true; window.__nhInstall.evt = null; });</script>
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
 </head>
 <body>

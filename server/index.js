@@ -75,9 +75,10 @@ const CLOSED = ['deny', 'cancel', 'expire', 'failure'];
 const envList = (v) => String(v || '').split(',').map((x) => x.trim()).filter(Boolean);
 const GM_EMAILS = new Set(envList(process.env.GM_EMAILS).map((e) => e.toLowerCase()));
 const GM_SUBS = new Set(envList(process.env.GM_SUBS));
-// Co-GM moderators (owner's list, max 5): position in the list = number (Co-GM1..Co-GM5). Exact address,
+// Co-GM moderators (owner's list, max 6 — Bos 01:53 WIB 5 Dec): position in the list = number (Co-GM1..Co-GM6). Exact address,
 // so name+cogm1@gmail.com is its own account. Taking an email out of the env removes the title + powers.
-const CO_GM_EMAILS = envList(process.env.CO_GM_EMAILS).map((e) => e.toLowerCase()).slice(0, 5);
+const CO_GM_MAX = 6;
+const CO_GM_EMAILS = envList(process.env.CO_GM_EMAILS).map((e) => e.toLowerCase()).slice(0, CO_GM_MAX);
 const MAX_SESSIONS = 5;
 const ROOM_SIZE = Math.max(1, Number(process.env.ROOM_SIZE_TEST) || 25); // 25 per server (env only for tests)
 const TICK_MS = 100;
@@ -120,7 +121,7 @@ const countsForTitle = (o) => o.status === 'paid' && (o.via === 'midtrans' || (o
 /** A real account: Google, or an email account whose address was verified with an OTP code. */
 const hasAccount = (p) => !!(p && (p.googleSub || (p.emailAccount && p.emailVerified)));
 const isGM = (p) => !!(p && hasAccount(p) && LOGIN_MODE === 'google' && ((p.googleSub && GM_SUBS.has(p.googleSub)) || (p.email && p.emailVerified && GM_EMAILS.has(String(p.email).toLowerCase()))));
-/** Co-GM number 1..5, or 0. Only for a verified account (Google, or email after its OTP); never the GM. */
+/** Co-GM number 1..6, or 0. Only for a verified account (Google, or email after its OTP); never the GM. */
 const coGmNo = (p) => {
   if (!p || !hasAccount(p) || LOGIN_MODE !== 'google' || isGM(p) || !p.email || !p.emailVerified) return 0;
   const i = CO_GM_EMAILS.indexOf(String(p.email).toLowerCase());
@@ -1025,7 +1026,7 @@ wss.on('connection', (ws) => {
         // entrance announcement (Bos 01:21 WIB 5 Dec): GM > Co-GM > MYTHIC > LEGEND get effects, max 1 per player per 10 min
         const tier = entranceTier({ gm: isGM(player), coGm: coGmNo(player), title: titleId(player) });
         const { msg: ent, fancy } = entranceMessage({ id: player.id, name: player.name, tier, title: tier ? titleId(player) : null, coGm: coGmNo(player) }, lastEntrance);
-        broadcast(room, ent, fancy ? null : ws); // a fancy entrance is shown to the newcomer too
+        broadcast(room, ent, fancy && tier !== 'plain' ? null : ws); // a fancy entrance is shown to the newcomer too; plain name toast only to others
       }
       return;
     }

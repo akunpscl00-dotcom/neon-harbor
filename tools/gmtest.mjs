@@ -142,7 +142,7 @@ const line = await B.page.evaluate(() => {
 });
 ok(line && line.badge === 'GM' && line.gmName, `GM chat line: GM badge + dark-red name (${JSON.stringify(line)})`);
 const joinMsg = await B.page.locator('#chat-log').innerText();
-ok(/Prabu masuk kota/.test(joinMsg), 'room messages still work');
+ok(/Prabu Memasuki Kota/.test(joinMsg), 'room messages still work');
 await sleep(1200);
 await B.page.evaluate(() => { const o = window.neonHarbor.online; o.updateSelfTag = () => { if (o.selfTag) o.selfTag.visible = false; }; for (let i = 0; i < 4; i += 1) o.update(0.1); });
 await B.page.addStyleTag({ content: '#hud-big,#hud-subtitle,#hud-district,#hud-prompt,#hud-objective{display:none!important}' });

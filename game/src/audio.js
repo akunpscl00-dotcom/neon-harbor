@@ -267,12 +267,13 @@ function noiseBurstMusic(duration, freq, when, gainValue) {
   src.stop(t + duration + 0.05);
 }
 
-/** Entrance fanfares ("masuk kota"), synthesized with WebAudio only (no recorded sounds). */
+/** Entrance fanfares ("masuk kota"), WebAudio only. Bos 01:53-01:54 WIB 5 Dec: LEGEND soft ping, MYTHIC soft 2-note chime (Bos 01:55),
+ *  Co-GM chime, GM fanfare; plain entrances are silent. */
 export function entranceSound(tier) {
   if (!ctx) return;
   const notes = (list, type, g, step) => list.forEach((f, i) => tone(f, step * 2.2, type, g, i * step));
-  if (tier === 'legend') notes([660, 880], 'sine', 0.08, 0.12);
-  else if (tier === 'mythic') { notes([523, 659, 784, 1046], 'triangle', 0.1, 0.1); tone(2093, 0.4, 'sine', 0.04, 0.42); }
+  if (tier === 'legend') tone(880, 0.3, 'sine', 0.04, 0);
+  else if (tier === 'mythic') { tone(784, 0.25, 'sine', 0.05, 0); tone(1175, 0.3, 'sine', 0.045, 0.2); }
   else if (tier === 'cogm') { notes([784, 988, 1175, 1568], 'sine', 0.12, 0.11); tone(2349, 0.8, 'sine', 0.05, 0.45); tone(3136, 0.7, 'sine', 0.03, 0.55); }
   else if (tier === 'gm') {
     tone(65, 1.4, 'sawtooth', 0.22, 0, 55); noiseBurst(0.9, 300, 0.5, 0.25, 'lowpass');

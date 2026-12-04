@@ -7,7 +7,7 @@ import { WEAPON_SKINS, PREMIUM_ITEMS, HOUSES } from '../game/src/catalog.js';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export async function testCoGM(ok, { call, waitUp, startServer, googleToken, CLIENT_ID }) {
-  console.log('--- Co-GM1..5 (moderator dari CO_GM_EMAILS)');
+  console.log('--- Co-GM1..6 (moderator dari CO_GM_EMAILS)');
   const port = 18977;
   const s = startServer(port, {
     GOOGLE_CLIENT_ID: CLIENT_ID, GOOGLE_JWKS_URL: 'http://127.0.0.1:18901/certs', GM_EMAILS: 'owner@example.com',
@@ -148,13 +148,17 @@ export async function testCoGM(ok, { call, waitUp, startServer, googleToken, CLI
     for (const w of [wO, w1, w2]) w.close();
   } finally { s.child.kill(); await sleep(300); }
   // removing an email from the env removes the title on next start
-  const s2 = startServer(port, { GOOGLE_CLIENT_ID: CLIENT_ID, GOOGLE_JWKS_URL: 'http://127.0.0.1:18901/certs', CO_GM_EMAILS: 'tiga@example.com' });
+  const s2 = startServer(port, { GOOGLE_CLIENT_ID: CLIENT_ID, GOOGLE_JWKS_URL: 'http://127.0.0.1:18901/certs', CO_GM_EMAILS: 'tiga@example.com,b@x.id,c@x.id,d@x.id,e@x.id,enam@example.com,tujuh@example.com' });
   try {
     await waitUp(base);
     const again = await login({ sub: 'c1', email: 'mod.satu+cogm1@gmail.com', given_name: 'Mod1' });
     const t3 = await login({ sub: 'c3', email: 'tiga@example.com', given_name: 'Tiga' });
     ok(!again.j.profile.coGm && again.j.profile.title !== 'cogm1', 'email removed from CO_GM_EMAILS -> no title / powers');
     ok(t3.j.profile.coGm === 1 && t3.j.profile.title === 'cogm1', 'number follows the position in the list');
+    const six = await login({ sub: 'c6', email: 'enam@example.com', given_name: 'Enam' });
+    const seven = await login({ sub: 'c7', email: 'tujuh@example.com', given_name: 'Tujuh' });
+    ok(six.j.profile.coGm === 6 && six.j.profile.title === 'cogm6', '6th address in CO_GM_EMAILS = Co-GM6 (max 6)');
+    ok(!seven.j.profile.coGm && seven.j.profile.title !== 'cogm7', '7th address is ignored (cap 6)');
   } finally { s2.child.kill(); await sleep(300); }
 
   // ---- unit: every way Koin could move from / to a Co-GM (social.js)

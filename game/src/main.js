@@ -15,6 +15,7 @@ import { Missions } from './missions.js';
 import { Places, PLACES, LANDMARKS } from './places.js';
 import { Hud } from './hud.js';
 import { Menu } from './menu.js';
+import { initInstall } from './install.js';
 import { CameraRig } from './camera.js';
 import { Vehicle, vehicles, separateVehicles } from './vehicle.js';
 import { initInput, wasPressed, endFrame, lockPointer, unlockPointer } from './input.js';
@@ -59,6 +60,7 @@ class Game {
     this.jobs = new JobRunner(this);
     this.omRun = new OnlineMissionRunner(this);
     this.hud = new Hud(this);
+    initInstall();
     this.menu = new Menu(this);
     this.online = new Online(this);
     this.eventWorld = new EventWorld(this);

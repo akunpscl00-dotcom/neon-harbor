@@ -77,7 +77,7 @@ export class Hud {
       el.className = mine ? 'me' : '';
       const b = document.createElement('b');
       if (gm) b.className = 'gm-name';
-      else if (typeof title === 'string' && /^cogm[1-5]$/.test(title)) b.className = 'cogm-name';
+      else if (typeof title === 'string' && /^cogm[1-6]$/.test(title)) b.className = 'cogm-name';
       b.textContent = `${from}: `;
       if (badge) el.append(badge);
       el.append(b, document.createTextNode(text));

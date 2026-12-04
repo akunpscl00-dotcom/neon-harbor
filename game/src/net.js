@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { Human } from './human.js';
 import { VEHICLES } from './config.js';
 import { findTitle, findSkin, findMod } from './catalog.js';
-import { showEntrance } from './entrance.js';
+import { showEntrance, entranceText } from './entrance.js';
 import { tr } from './i18n.js';
 import { findCostume } from './costumes.js';
 import { decodeAppearance, saveLocalAppearance } from './appearance.js';
@@ -567,7 +567,7 @@ export class Online {
       if (m.ch === 'geng') g.hud.chat(`[${m.tag}] ${m.from || ''}`, m.text, m.id === this.myId, 'geng', false);
       else g.hud.chat(m.from, m.text, m.id === this.myId, m.g, !!m.gm);
     } else if (m.t === 'sys') {
-      g.hud.chat('', m.text, false, m.g);
+      g.hud.chat('', entranceText(m.text), false, m.g);
       if (m.ent) showEntrance(g, this, m);
     } else if (m.t === 'pong') {
       if (Number.isFinite(m.c)) { this.pingMs = Math.max(1, Math.round(performance.now() - m.c)); g.hud.ping(this.pingMs); }
@@ -637,7 +637,7 @@ export class Online {
 
   get title() { return this.profile ? this.profile.title || null : null; }
   get gm() { return !!(this.profile && this.profile.gm === true); }
-  /** Co-GM number (1..5) from the server's profile, 0 for everyone else. Moderation only. */
+  /** Co-GM number (1..6) from the server's profile, 0 for everyone else. Moderation only. */
   /** GM / Co-GM: the server doesn't charge them in the shop. */
   get shopFree() { return this.gm || !!(this.profile && this.profile.shopFree); }
   /** Co-GM: Koin and Berlian always full, for their own shopping only (the server never stores or moves it). */
