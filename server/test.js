@@ -17,16 +17,33 @@ let failures = 0;
 const ok = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`); if (!cond) failures += 1; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// ---- test Google signing keys: the server is pointed at a local JWKS, tokens are signed here
+const gKey = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+const evilKey = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+const CLIENT_ID = '1234-test.apps.googleusercontent.com';
+const jwk = { ...gKey.publicKey.export({ format: 'jwk' }), kid: 'test-kid', alg: 'RS256', use: 'sig' };
+const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+function googleToken(claims = {}, { key = gKey.privateKey, kid = 'test-kid', alg = 'RS256' } = {}) {
+  const now = Math.floor(Date.now() / 1000);
+  const head = b64({ alg, kid, typ: 'JWT' });
+  const body = b64({ iss: 'https://accounts.google.com', aud: CLIENT_ID, sub: '1000001', email: 'andi@example.com', email_verified: true, given_name: 'Andi', iat: now, exp: now + 3600, ...claims });
+  const sig = alg === 'none' ? '' : crypto.sign('RSA-SHA256', Buffer.from(`${head}.${body}`), key).toString('base64url');
+  return `${head}.${body}.${sig}`;
+}
+
 // ---- mock Midtrans: Snap create + status API, with a switchable transaction state
 const mockState = {};
+let lastSnapBody = null;
 const mock = http.createServer((req, res) => {
   let body = '';
   req.on('data', (c) => { body += c; });
   req.on('end', () => {
+    if (req.url === '/certs') { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'public, max-age=600' }).end(JSON.stringify({ keys: [jwk] })); return; }
     const authOk = req.headers.authorization === `Basic ${Buffer.from(`${FAKE_KEY}:`).toString('base64')}`;
     if (!authOk) { res.writeHead(401).end('{}'); return; }
     if (req.method === 'POST' && req.url === '/snap') {
       const j = JSON.parse(body);
+      lastSnapBody = j;
       mockState[j.transaction_details.order_id] = { gross: j.transaction_details.gross_amount, status: 'pending' };
       res.writeHead(201, { 'content-type': 'application/json' }).end(JSON.stringify({ token: 'tok-123', redirect_url: 'https://app.sandbox.midtrans.com/snap/v4/redirection/tok-123' }));
       return;
@@ -63,7 +80,7 @@ const call = async (base, method, url, body, token) => {
 async function testMidtrans() {
   console.log('--- Midtrans mode (fake key, local mock API)');
   const base = 'http://127.0.0.1:18902';
-  const s = startServer(18902, { MIDTRANS_SERVER_KEY: FAKE_KEY, MIDTRANS_SNAP_URL: 'http://127.0.0.1:18901/snap', MIDTRANS_API_URL: 'http://127.0.0.1:18901', NODE_ENV: 'production' });
+  const s = startServer(18902, { MIDTRANS_SERVER_KEY: FAKE_KEY, MIDTRANS_SNAP_URL: 'http://127.0.0.1:18901/snap', MIDTRANS_API_URL: 'http://127.0.0.1:18901', NODE_ENV: 'production', ALLOW_GUEST: '1' });
   try {
     const h = await waitUp(base);
     ok(h.topup === 'midtrans-sandbox', `health reports Sandbox (${h.topup})`);
@@ -72,6 +89,8 @@ async function testMidtrans() {
     const tok = g.j.token;
     const t = await call(base, 'POST', '/api/topup', { packageId: 'b550' }, tok);
     ok(t.status === 200 && t.j.mode === 'midtrans' && t.j.redirectUrl.includes('midtrans'), 'top up creates a Snap transaction');
+    const ep = (lastSnapBody && lastSnapBody.enabled_payments) || [];
+    ok(['other_qris', 'gopay', 'bca_va', 'bni_va', 'bri_va', 'permata_va', 'echannel'].every((x) => ep.includes(x)), `Snap request asks for QRIS + GoPay + bank VAs (${ep.join(',')})`);
     const orderId = t.j.orderId;
     const demo = await call(base, 'POST', '/api/topup/demo-confirm', { orderId }, tok);
     ok(demo.status === 403, 'demo confirm refused when a real key is set');
@@ -119,7 +138,7 @@ async function testMidtrans() {
     // persistence across restart
     s.child.kill('SIGTERM');
     await sleep(400);
-    const s3 = spawn(process.execPath, [path.join(HERE, 'index.js')], { env: { ...process.env, PORT: '18902', DATA_DIR: s.dataDir, MIDTRANS_SERVER_KEY: FAKE_KEY, NODE_ENV: 'production' }, stdio: 'ignore' });
+    const s3 = spawn(process.execPath, [path.join(HERE, 'index.js')], { env: { ...process.env, PORT: '18902', DATA_DIR: s.dataDir, MIDTRANS_SERVER_KEY: FAKE_KEY, NODE_ENV: 'production', ALLOW_GUEST: '1' }, stdio: 'ignore' });
     await waitUp(base);
     me = await call(base, 'GET', '/api/me', null, tok);
     ok(me.status === 200 && me.j.profile.houses.length === 2 && me.j.profile.permanent.length === 1, 'account, houses and items survive a server restart');
@@ -189,13 +208,87 @@ async function testProductionNoKey() {
   try {
     const h = await waitUp(base);
     ok(h.topup === 'off', 'live server with no key: top up off (no free Berlian)');
+    ok(h.online === false && h.login === 'off', 'live server without GOOGLE_CLIENT_ID: login off, online off');
     const g = await call(base, 'POST', '/api/guest', { name: 'X' });
-    const t = await call(base, 'POST', '/api/topup', { packageId: 'b100' }, g.j.token);
+    ok(g.status === 503 && g.j.error === 'Login belum diaktifkan', 'no guest accounts on a live server ("Login belum diaktifkan")');
+    const t = await call(base, 'POST', '/api/topup', { packageId: 'b100' }, 'a'.repeat(48));
     ok(t.status === 503, 'top up refused');
+    const ws = new WebSocket(`${base.replace('http', 'ws')}/ws`);
+    const code = await new Promise((res) => { ws.on('open', () => ws.send(JSON.stringify({ t: 'hello', token: 'x' }))); ws.on('close', (cd) => res(cd)); });
+    ok(code === 4004, 'rooms closed when login is off');
   } finally { s.child.kill(); }
 }
 
+async function testGoogle() {
+  console.log('--- Google login (local test keys)');
+  const base = 'http://127.0.0.1:18905';
+  // 1) an old guest account from before Google login was switched on, with 100 Berlian (demo)
+  let s = startServer(18905, {});
+  const dataDir = s.dataDir;
+  let guestTok;
+  try {
+    await waitUp(base);
+    const g = await call(base, 'POST', '/api/guest', { name: 'Tamu' });
+    guestTok = g.j.token;
+    const t = await call(base, 'POST', '/api/topup', { packageId: 'b100' }, guestTok);
+    await call(base, 'POST', '/api/topup/demo-confirm', { orderId: t.j.orderId }, guestTok);
+  } finally { s.child.kill('SIGTERM'); }
+  await sleep(400);
+  // 2) same data, now live with GOOGLE_CLIENT_ID
+  const env = { ...process.env, PORT: '18905', DATA_DIR: dataDir, NODE_ENV: 'production', GOOGLE_CLIENT_ID: CLIENT_ID, GOOGLE_JWKS_URL: 'http://127.0.0.1:18901/certs' };
+  const child = spawn(process.execPath, [path.join(HERE, 'index.js')], { env, stdio: 'ignore' });
+  try {
+    const h = await waitUp(base);
+    ok(h.online && h.login === 'google' && h.googleClientId === CLIENT_ID, 'health: login = google, client id published for the button');
+    ok((await call(base, 'POST', '/api/guest', { name: 'X' })).status === 403, 'no new guest accounts in Google mode');
+    const meGuest = await call(base, 'GET', '/api/me', null, guestTok);
+    ok(meGuest.status === 401 && meGuest.j.guest === true, 'old guest token cannot play online, flagged as guest');
+    const info = await call(base, 'GET', '/api/guest/info', null, guestTok);
+    ok(info.status === 200 && info.j.guest.berlian === 100, 'guest progress visible for linking (100 Berlian)');
+    const login = (cred, extra = {}, tok) => call(base, 'POST', '/api/login/google', { credential: cred, ...extra }, tok);
+    const now = Math.floor(Date.now() / 1000);
+    ok((await login(googleToken({ aud: 'someone-else.apps.googleusercontent.com' }))).status === 401, 'token for another app (aud) rejected');
+    ok((await login(googleToken({ iat: now - 7200, exp: now - 3600 }))).status === 401, 'expired token rejected');
+    ok((await login(googleToken({ iss: 'https://evil.example' }))).status === 401, 'wrong issuer rejected');
+    ok((await login(googleToken({}, { key: evilKey.privateKey }))).status === 401, 'token signed by a different key rejected');
+    ok((await login(googleToken({}, { alg: 'none' }))).status === 401, 'alg=none rejected');
+    ok((await login(googleToken({}, { kid: 'nope' }))).status === 401, 'unknown key id rejected');
+    ok((await login('not.a.jwt')).status === 401, 'garbage rejected');
+    const first = await login(googleToken(), { linkGuest: true }, guestTok);
+    ok(first.status === 200 && first.j.linked === true && first.j.profile.berlian === 100 && first.j.profile.google, 'first Google login carries over the guest progress');
+    ok((await call(base, 'GET', '/api/guest/info', null, guestTok)).status === 404, 'old guest token no longer works after linking');
+    const tok = first.j.token;
+    const me = await call(base, 'GET', '/api/me', null, tok);
+    ok(me.status === 200 && me.j.profile.berlian === 100 && !('email' in me.j.profile), 'Google session works; email not sent to the client');
+    const again = await login(googleToken());
+    ok(again.status === 200 && again.j.profile.id === first.j.profile.id && again.j.linked === false, 'same Google account on another phone = same profile');
+    const other = await login(googleToken({ sub: '2000002', given_name: 'Budi', email: 'budi@example.com' }), { linkGuest: true }, guestTok);
+    ok(other.status === 200 && other.j.profile.berlian === 0 && other.j.profile.name === 'Budi' && !other.j.linked, 'a guest can be linked only once; new Google account starts at 0');
+    // rooms with Google sessions only
+    const open = (t) => new Promise((res) => {
+      const ws = new WebSocket(`${base.replace('http', 'ws')}/ws`);
+      ws.msgs = [];
+      ws.on('message', (d) => ws.msgs.push(JSON.parse(d)));
+      ws.on('close', (c) => { ws.code = c; });
+      ws.on('open', () => { ws.send(JSON.stringify({ t: 'hello', token: t })); res(ws); });
+    });
+    const w1 = await open(tok);
+    const w2 = await open(guestTok);
+    await sleep(400);
+    ok(w1.msgs.some((m) => m.t === 'welcome'), 'Google player joins a room');
+    ok(w2.code === 4003, 'guest token kicked from rooms');
+    // logout
+    const lo = await call(base, 'POST', '/api/logout', {}, again.j.token);
+    ok(lo.status === 200 && (await call(base, 'GET', '/api/me', null, again.j.token)).status === 401, 'logout ends that session');
+    ok((await call(base, 'GET', '/api/me', null, tok)).status === 200, 'other phone stays logged in');
+    const t2 = await call(base, 'POST', '/api/topup', { packageId: 'b100' }, tok);
+    ok(t2.status === 503, 'top up still off on a live server without a Midtrans key');
+    w1.close();
+  } finally { child.kill(); }
+}
+
 try {
+  await testGoogle();
   await testProductionNoKey();
   await testMidtrans();
   await testDemoAndRooms();

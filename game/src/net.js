@@ -6,6 +6,8 @@ import { Human } from './human.js';
 import { VEHICLES } from './config.js';
 
 const TOKEN_KEY = 'neon-harbor.online.token';
+const GUEST_KEY = 'neon-harbor.online.guest'; // old guest token kept so its progress can be linked once
+const GSI_URL = 'https://accounts.google.com/gsi/client';
 const SERVER_KEY = 'neon-harbor.online.server';
 const SEND_MS = 100; // 10 updates a second
 const DELAY_MS = 120; // remote players are drawn slightly in the past so motion stays smooth
@@ -100,6 +102,8 @@ export class Online {
     this.base = serverBase();
     this.available = false;
     this.topupMode = 'off';
+    this.loginMode = 'off';
+    this.googleClientId = null;
     this.token = null;
     this.profile = null;
     this.ws = null;
@@ -121,7 +125,7 @@ export class Online {
     });
     const j = await r.json().catch(() => ({}));
     if (j.profile) this.setProfile(j.profile);
-    if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status });
+    if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status, guest: !!j.guest });
     return j;
   }
 
@@ -134,13 +138,21 @@ export class Online {
       const j = await r.json();
       this.available = !!j.online;
       this.topupMode = j.topup;
+      this.loginMode = j.login || 'guest';
+      this.probed = true;
+      this.googleClientId = j.googleClientId || null;
     } catch {
       this.available = false;
     }
     if (this.available && this.token) {
-      try { await this.request('GET', '/api/me'); } catch (e) { if (e.status === 401) this.forget(); }
+      try { await this.request('GET', '/api/me'); } catch (e) {
+        if (e.status === 401 && e.guest) { this.keepGuest(this.token); this.forget(); } else if (e.status === 401) this.forget();
+      }
     }
     this.game.hud.berlian(this);
+    // the title menu is drawn before the server answers; redraw it so the label isn't stuck on "server tidak ada"
+    const title = document.getElementById('title');
+    if (this.game.menu && title && !title.classList.contains('hidden')) this.game.menu.showTitle();
     return this.available;
   }
 
@@ -150,12 +162,67 @@ export class Online {
     try { localStorage.removeItem(TOKEN_KEY); } catch { /* */ }
   }
 
+  keepGuest(t) { try { localStorage.setItem(GUEST_KEY, t); } catch { /* */ } }
+  guestToken() { try { return localStorage.getItem(GUEST_KEY); } catch { return null; } }
+  get loggedIn() { return !!(this.token && this.profile); }
+
+  /** What an old guest account on this phone holds (shown as an offer to link it), or null. */
+  async guestInfo() {
+    const t = this.guestToken();
+    if (!t) return null;
+    try {
+      const r = await fetch(`${this.base}/api/guest/info`, { headers: { authorization: `Bearer ${t}` } });
+      if (!r.ok) { try { localStorage.removeItem(GUEST_KEY); } catch { /* */ } return null; }
+      return (await r.json()).guest;
+    } catch { return null; }
+  }
+
+  /** Load Google Identity Services only when the server asks for Google login (offline play needs no network). */
+  loadGoogle() {
+    if (window.google && window.google.accounts && window.google.accounts.id) return Promise.resolve(window.google);
+    if (this.gsi) return this.gsi;
+    this.gsi = new Promise((resolve, reject) => {
+      const sc = document.createElement('script');
+      sc.src = GSI_URL;
+      sc.async = true;
+      sc.onload = () => resolve(window.google);
+      sc.onerror = () => { this.gsi = null; reject(new Error('Google tidak bisa dimuat, cek internet')); };
+      document.head.appendChild(sc);
+    });
+    return this.gsi;
+  }
+
+  async loginGoogle(credential, linkGuest) {
+    const guest = linkGuest ? this.guestToken() : null;
+    const r = await fetch(`${this.base}/api/login/google`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...(guest ? { authorization: `Bearer ${guest}` } : {}) },
+      body: JSON.stringify({ credential, linkGuest: !!guest }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+    if (j.linked || guest) { try { localStorage.removeItem(GUEST_KEY); } catch { /* */ } }
+    this.token = j.token;
+    try { localStorage.setItem(TOKEN_KEY, j.token); } catch { /* */ }
+    this.setProfile(j.profile);
+    return j;
+  }
+
+  async logout() {
+    this.disconnect();
+    try { if (this.token) await this.request('POST', '/api/logout', {}); } catch { /* already gone */ }
+    this.forget();
+    try { if (window.google && window.google.accounts) window.google.accounts.id.disableAutoSelect(); } catch { /* */ }
+    this.game.hud.berlian(this);
+  }
+
   setProfile(p) {
     this.profile = p;
     this.game.hud.berlian(this);
   }
 
   async login(name) {
+    if (this.loginMode !== 'guest') throw new Error(this.loginMode === 'google' ? 'Masuk dengan Google dulu' : 'Login belum diaktifkan');
     if (this.token && this.profile) {
       if (name && name !== this.profile.name) await this.request('POST', '/api/name', { name });
       return this.profile;
@@ -174,8 +241,9 @@ export class Online {
     this.ws = ws;
     ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', token: this.token }));
     ws.onmessage = (e) => this.onMessage(JSON.parse(e.data));
-    ws.onclose = () => {
+    ws.onclose = (ev) => {
       this.ws = null;
+      if ([4003, 4004, 4005].includes(ev.code)) this.wantOnline = false; // not allowed: don't keep retrying
       const was = this.connected;
       this.connected = false;
       for (const r of this.remotes.values()) r.remove();

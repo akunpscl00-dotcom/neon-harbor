@@ -14,3 +14,5 @@ services:
         value: "false"
       - key: MIDTRANS_SERVER_KEY
         sync: false   # paste the key in the dashboard; leave empty until Midtrans is ready
+      - key: GOOGLE_CLIENT_ID
+        sync: false   # OAuth Client ID (Web) from Google Cloud; without it online stays off on a live server

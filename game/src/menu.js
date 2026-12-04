@@ -41,6 +41,8 @@ export class Menu {
       ['Continue', () => this.game.continueGame(), !hasSave()],
       ['New Game', () => this.game.newGame(), false],
       [this.onlineLabel(), () => this.goOnline(), false],
+      ...(this.game.online && this.game.online.loginMode === 'google' && this.game.online.loggedIn
+        ? [[`Keluar akun (${this.game.online.profile.name})`, () => this.logout(), false]] : []),
       ['Controls', () => this.openInfo('controls'), false],
       ['Credits', () => this.openInfo('credits'), false],
     ];
@@ -63,7 +65,8 @@ export class Menu {
     const on = this.game.online;
     if (!on) return 'Main Online';
     if (on.connected) return `Online: ${on.profile.name}`;
-    return on.available ? 'Main Online' : 'Main Online (server tidak ada)';
+    if (!on.available) return on.loginMode === 'off' && on.probed ? 'Main Online (login belum aktif)' : 'Main Online (server tidak ada)';
+    return on.loginMode === 'google' && !on.loggedIn ? 'Main Online (masuk Google)' : 'Main Online';
   }
 
   async goOnline() {
@@ -71,7 +74,18 @@ export class Menu {
     const on = g.online;
     await on.ready;
     if (!on.available) { await on.probe(); }
-    if (!on.available) { this.showTitle(); return; }
+    if (!on.available) {
+      if (on.loginMode === 'off' && on.probed) window.alert('Login belum diaktifkan di server ini. Main offline dulu ya.');
+      this.showTitle();
+      return;
+    }
+    if (on.loginMode === 'google') {
+      if (!on.loggedIn) { this.showLogin(() => this.goOnline()); return; }
+      on.wantOnline = true;
+      on.connect();
+      if (hasSave()) g.continueGame(); else g.newGame();
+      return;
+    }
     let name = on.profile ? on.profile.name : '';
     if (!on.profile) {
       name = (window.prompt('Nama kamu di kota (maks 16 huruf):', '') || '').trim();
@@ -85,6 +99,69 @@ export class Menu {
       return;
     }
     if (hasSave()) g.continueGame(); else g.newGame();
+  }
+
+  // ---- Google login panel ----
+  async showLogin(after) {
+    const on = this.game.online;
+    let box = $('login');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'login';
+      box.className = 'screen';
+      document.body.appendChild(box);
+    }
+    box.classList.remove('hidden');
+    box.innerHTML = `<div class="panel login-panel">
+      <div class="panel-head">Masuk dulu</div>
+      <p>Main Online, Berlian, rumah premium dan Top Up butuh akun. Masuk pakai akun Google, nggak perlu bikin password baru.</p>
+      <div class="login-label">Masuk dengan Google</div>
+      <div id="login-google"><p class="note">Memuat tombol Google...</p></div>
+      <label id="login-link" class="hidden"><input type="checkbox" id="login-link-cb" checked> <span></span></label>
+      <p class="note" id="login-msg"></p>
+      <button id="login-close">Nanti aja, main offline</button>
+      <p class="note small">Kami cuma simpan nama dan email Google-mu buat akun game. Main offline tetap bisa tanpa login.</p>
+    </div>`;
+    const close = () => box.classList.add('hidden');
+    $('login-close').addEventListener('click', () => { play('click'); close(); this.showTitle(); });
+    const msg = (t) => { $('login-msg').textContent = t; };
+    const guest = await on.guestInfo();
+    if (guest && (guest.berlian || guest.houses || guest.permanent)) {
+      const l = $('login-link');
+      l.classList.remove('hidden');
+      l.querySelector('span').textContent = `Bawa progres akun tamu "${guest.name}" (${guest.berlian} Berlian, ${guest.houses} rumah) ke akun Google ini. Cuma bisa sekali.`;
+    }
+    try {
+      const google = await on.loadGoogle();
+      google.accounts.id.initialize({
+        client_id: on.googleClientId,
+        ux_mode: 'popup',
+        auto_select: false,
+        callback: async (resp) => {
+          msg('Masuk...');
+          try {
+            const link = !$('login-link').classList.contains('hidden') && $('login-link-cb').checked;
+            const j = await on.loginGoogle(resp.credential, link);
+            play('cash');
+            close();
+            if (j.linked) this.game.hud.feed('Progres akun tamu sudah pindah ke akun Google');
+            this.showTitle();
+            if (after) after();
+          } catch (e) { play('fail'); msg(e.message); }
+        },
+      });
+      const slot = $('login-google');
+      slot.innerHTML = '';
+      google.accounts.id.renderButton(slot, { theme: 'filled_black', size: 'large', shape: 'pill', text: 'signin_with', locale: 'id', width: 260 });
+    } catch (e) {
+      $('login-google').innerHTML = '';
+      msg(e.message);
+    }
+  }
+
+  async logout() {
+    await this.game.online.logout();
+    this.showTitle();
   }
 
   markTitle() {
@@ -298,7 +375,9 @@ export class Menu {
     if (on.available && on.profile) return false;
     const p = document.createElement('p');
     p.className = 'note';
-    p.textContent = on.available ? 'Masuk "Main Online" dulu dari menu awal biar bisa pakai Berlian.' : 'Berlian & Top Up butuh server online. Sekarang lagi main offline.';
+    p.textContent = !on.available ? (on.loginMode === 'off' && on.probed ? 'Login belum diaktifkan di server ini. Berlian & Top Up belum bisa dipakai.' : 'Berlian & Top Up butuh server online. Sekarang lagi main offline.')
+      : on.loginMode === 'google' ? 'Masuk dengan Google dulu (menu awal > Main Online) biar bisa pakai Berlian & Top Up.'
+        : 'Masuk "Main Online" dulu dari menu awal biar bisa pakai Berlian.';
     body.appendChild(p);
     return true;
   }
@@ -403,7 +482,7 @@ export class Menu {
     const mode = document.createElement('p');
     mode.className = 'note demo';
     mode.textContent = on.topupMode === 'demo' ? 'MODE DEMO: tidak ada uang sungguhan. Tombol bayar cuma simulasi untuk uji coba.'
-      : on.topupMode === 'midtrans-sandbox' ? 'MODE SANDBOX MIDTRANS: pembayaran uji coba, bukan uang sungguhan.' : 'Pembayaran aman lewat Midtrans (QRIS, GoPay, Virtual Account).';
+      : on.topupMode === 'midtrans-sandbox' ? 'MODE SANDBOX MIDTRANS: pembayaran uji coba, bukan uang sungguhan.' : 'Bayar lewat Midtrans: QRIS (scan pakai m-banking / DANA / OVO / GoPay / ShopeePay), GoPay, atau Virtual Account bank.';
     body.appendChild(mode);
     for (const pack of TOPUP_PACKAGES) {
       this.row(body, `<span class="gem">&#9670;</span> ${pack.label}`, pack.note || '', [[rupiah(pack.price), false, async (b) => {

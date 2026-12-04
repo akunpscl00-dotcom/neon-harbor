@@ -9,12 +9,18 @@
 //   MIDTRANS_STATUS_CHECK     "0" to skip the extra status-API confirmation (testing only).
 //   TOPUP_DEMO                "1" allows Mode Demo even when NODE_ENV=production (never do this live).
 //   MIDTRANS_SNAP_URL / MIDTRANS_API_URL  override Midtrans endpoints (tests use a local mock).
+//   GOOGLE_CLIENT_ID          OAuth Client ID (Web) from Google Cloud. Set = players must "Masuk dengan Google"
+//                             before Main Online / Berlian / Top Up. Unset = guest accounts, but only in
+//                             local dev (NODE_ENV not production); a live server without it has online OFF.
+//   ALLOW_GUEST               "1" allows guest accounts even when NODE_ENV=production (testing only).
+//   GOOGLE_JWKS_URL           override Google's key list (tests use a local mock).
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
+import { makeGoogleVerifier } from './google.js';
 import { HOUSES, PREMIUM_ITEMS, TOPUP_PACKAGES, findHouse, findPremium, findPackage } from '../game/src/catalog.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -28,6 +34,13 @@ const STATUS_CHECK = process.env.MIDTRANS_STATUS_CHECK !== '0';
 const DEMO_ALLOWED = !SERVER_KEY && (process.env.NODE_ENV !== 'production' || process.env.TOPUP_DEMO === '1');
 const SNAP_URL = process.env.MIDTRANS_SNAP_URL || (IS_PRODUCTION ? 'https://app.midtrans.com/snap/v1/transactions' : 'https://app.sandbox.midtrans.com/snap/v1/transactions');
 const API_URL = process.env.MIDTRANS_API_URL || (IS_PRODUCTION ? 'https://api.midtrans.com' : 'https://api.sandbox.midtrans.com');
+const GOOGLE_CLIENT_ID = (process.env.GOOGLE_CLIENT_ID || '').trim();
+const LOGIN_MODE = GOOGLE_CLIENT_ID ? 'google' : (process.env.NODE_ENV !== 'production' || process.env.ALLOW_GUEST === '1') ? 'guest' : 'off';
+const verifyGoogle = makeGoogleVerifier({ clientId: GOOGLE_CLIENT_ID, ...(process.env.GOOGLE_JWKS_URL ? { jwksUrl: process.env.GOOGLE_JWKS_URL } : {}) });
+// payment methods shown on the Midtrans page: QRIS (any bank / e-wallet app), GoPay, ShopeePay, bank VAs.
+// Midtrans only shows the ones activated on the merchant account.
+const ENABLED_PAYMENTS = ['other_qris', 'gopay', 'shopeepay', 'bca_va', 'bni_va', 'bri_va', 'permata_va', 'echannel'];
+const MAX_SESSIONS = 5;
 const ROOM_SIZE = 25;
 const TICK_MS = 100;
 
@@ -47,7 +60,29 @@ function persist(now = false) {
   if (!saveTimer) saveTimer = setTimeout(write, 500);
 }
 const hashToken = (t) => crypto.createHash('sha256').update(t).digest('hex');
-const byTokenHash = new Map(Object.values(db.players).map((p) => [p.tokenHash, p.id]));
+// each player keeps up to MAX_SESSIONS login tokens (phones/laptops); old db rows had one tokenHash
+const byTokenHash = new Map();
+const byGoogleSub = new Map();
+for (const p of Object.values(db.players)) {
+  if (!p.sessions) p.sessions = p.tokenHash ? [p.tokenHash] : [];
+  delete p.tokenHash;
+  for (const h of p.sessions) byTokenHash.set(h, p.id);
+  if (p.googleSub) byGoogleSub.set(p.googleSub, p.id);
+}
+function newSession(p) {
+  const token = crypto.randomBytes(24).toString('hex');
+  const h = hashToken(token);
+  p.sessions.push(h);
+  byTokenHash.set(h, p.id);
+  while (p.sessions.length > MAX_SESSIONS) byTokenHash.delete(p.sessions.shift());
+  return token;
+}
+function dropSession(p, h) {
+  p.sessions = p.sessions.filter((x) => x !== h);
+  byTokenHash.delete(h);
+}
+/** In Google mode only Google accounts may play online; leftover guest accounts can only be linked. */
+const allowedOnline = (p) => (LOGIN_MODE === 'google' ? !!p.googleSub : LOGIN_MODE === 'guest');
 
 function cleanName(raw) {
   const s = String(raw ?? '').replace(/[^\p{L}\p{N} _.-]/gu, '').trim().slice(0, 16);
@@ -55,7 +90,7 @@ function cleanName(raw) {
 }
 
 function publicProfile(p) {
-  return { id: p.id, name: p.name, cash: p.cash, berlian: p.berlian, houses: p.houses, permanent: p.permanent };
+  return { id: p.id, name: p.name, cash: p.cash, berlian: p.berlian, houses: p.houses, permanent: p.permanent, google: !!p.googleSub };
 }
 
 // ---------------------------------------------------------------- http helpers
@@ -87,12 +122,14 @@ function readJson(req, limit = 32 * 1024) {
   });
 }
 
-function auth(req) {
+/** Player behind the bearer token (any kind), or null. */
+function tokenPlayer(req) {
   const m = /^Bearer (\w{20,})$/.exec(req.headers.authorization || '');
   if (!m) return null;
   const id = byTokenHash.get(hashToken(m[1]));
   return id ? db.players[id] : null;
 }
+const bearerHash = (req) => { const m = /^Bearer (\w{20,})$/.exec(req.headers.authorization || ''); return m ? hashToken(m[1]) : null; };
 
 // tiny per-IP limiter for account creation and top up attempts
 const hits = new Map();
@@ -193,6 +230,7 @@ async function createTopup(p, body, req, res) {
           transaction_details: { order_id: orderId, gross_amount: pack.price },
           item_details: [{ id: pack.id, price: pack.price, quantity: 1, name: `Neon Harbor ${pack.label}` }],
           customer_details: { first_name: p.name },
+          enabled_payments: ENABLED_PAYMENTS,
         }),
       });
       const j = await r.json();
@@ -213,12 +251,48 @@ async function createTopup(p, body, req, res) {
   send(res, 200, { orderId, mode: 'demo' });
 }
 
+// ---------------------------------------------------------------- Google login
+async function googleLogin(req, res, body) {
+  if (LOGIN_MODE !== 'google') { send(res, 503, { error: 'Login Google belum diaktifkan' }); return; }
+  if (limited(`glogin:${ipOf(req)}`, 30, 600_000)) { send(res, 429, { error: 'terlalu sering, coba lagi sebentar' }); return; }
+  let claims;
+  try { claims = await verifyGoogle(body.credential); } catch (e) {
+    console.warn('[google] login rejected:', e.message);
+    send(res, 401, { error: 'Login Google gagal, coba lagi' });
+    return;
+  }
+  let linked = false;
+  let p = db.players[byGoogleSub.get(claims.sub)];
+  if (!p) {
+    // first Google login: optionally carry over this phone's old guest account (only once, only unlinked guests)
+    const guest = body.linkGuest ? tokenPlayer(req) : null;
+    if (guest && !guest.googleSub) {
+      p = guest;
+      for (const h of p.sessions) byTokenHash.delete(h); // the old guest token stops working
+      p.sessions = [];
+      linked = true;
+    } else {
+      const id = crypto.randomUUID();
+      p = { id, name: cleanName(claims.given_name || claims.name), sessions: [], cash: 250, berlian: 0, houses: [], permanent: [], createdAt: new Date().toISOString() };
+      db.players[id] = p;
+    }
+    p.googleSub = claims.sub;
+    p.linkedAt = new Date().toISOString();
+    byGoogleSub.set(claims.sub, p.id);
+  }
+  p.email = typeof claims.email === 'string' ? claims.email.slice(0, 120) : null; // kept server-side only (support)
+  p.lastLogin = new Date().toISOString();
+  const token = newSession(p);
+  persist(true);
+  send(res, 200, { token, linked, profile: publicProfile(p) });
+}
+
 // ---------------------------------------------------------------- API routes
 async function api(req, res, url) {
   const route = `${req.method} ${url.pathname}`;
   if (req.method === 'OPTIONS') { send(res, 204, ''); return; }
   if (route === 'GET /api/health' || route === 'GET /healthz') {
-    send(res, 200, { ok: true, online: true, topup: SERVER_KEY ? (IS_PRODUCTION ? 'midtrans' : 'midtrans-sandbox') : DEMO_ALLOWED ? 'demo' : 'off', players: clients.size });
+    send(res, 200, { ok: true, online: LOGIN_MODE !== 'off', login: LOGIN_MODE, googleClientId: GOOGLE_CLIENT_ID || null, topup: SERVER_KEY ? (IS_PRODUCTION ? 'midtrans' : 'midtrans-sandbox') : DEMO_ALLOWED ? 'demo' : 'off', players: clients.size });
     return;
   }
   if (route === 'GET /api/catalog') { send(res, 200, { houses: HOUSES, premium: PREMIUM_ITEMS, packages: TOPUP_PACKAGES }); return; }
@@ -228,19 +302,36 @@ async function api(req, res, url) {
   if (req.method === 'POST') {
     try { body = await readJson(req); } catch { send(res, 400, { error: 'bad body' }); return; }
   }
+  if (LOGIN_MODE === 'off') { send(res, 503, { error: 'Login belum diaktifkan', login: 'off' }); return; }
+  if (route === 'POST /api/login/google') { await googleLogin(req, res, body); return; }
+  if (route === 'GET /api/guest/info') {
+    // lets a phone that played as a guest before Google login was switched on see what it could bring along
+    const g = tokenPlayer(req);
+    if (!g || g.googleSub) { send(res, 404, { error: 'tidak ada akun tamu' }); return; }
+    send(res, 200, { guest: { name: g.name, berlian: g.berlian, houses: g.houses.length, permanent: g.permanent.length } });
+    return;
+  }
   if (route === 'POST /api/guest') {
+    if (LOGIN_MODE !== 'guest') { send(res, 403, { error: 'Masuk dengan Google dulu', login: LOGIN_MODE }); return; }
     if (limited(`guest:${ipOf(req)}`, 20, 3600_000)) { send(res, 429, { error: 'terlalu banyak akun baru' }); return; }
-    const token = crypto.randomBytes(24).toString('hex');
     const id = crypto.randomUUID();
-    const p = { id, name: cleanName(body.name), tokenHash: hashToken(token), cash: 250, berlian: 0, houses: [], permanent: [], createdAt: new Date().toISOString() };
+    const p = { id, name: cleanName(body.name), sessions: [], cash: 250, berlian: 0, houses: [], permanent: [], createdAt: new Date().toISOString() };
     db.players[id] = p;
-    byTokenHash.set(p.tokenHash, id);
+    const token = newSession(p);
     persist();
     send(res, 200, { token, profile: publicProfile(p) });
     return;
   }
-  const p = auth(req);
+  const p = tokenPlayer(req);
   if (!p) { send(res, 401, { error: 'login dulu' }); return; }
+  if (!allowedOnline(p)) { send(res, 401, { error: 'Masuk dengan Google dulu', guest: true }); return; }
+  if (route === 'POST /api/logout') {
+    dropSession(p, bearerHash(req));
+    persist();
+    for (const [ws, c] of clients) if (c.tokenHash === bearerHash(req)) ws.close(4005, 'logout');
+    send(res, 200, { ok: true });
+    return;
+  }
 
   if (route === 'GET /api/me') { send(res, 200, { profile: publicProfile(p) }); return; }
   if (route === 'POST /api/name') { p.name = cleanName(body.name); persist(); send(res, 200, { profile: publicProfile(p) }); return; }
@@ -347,13 +438,15 @@ wss.on('connection', (ws) => {
     const c = clients.get(ws);
     if (!c) {
       if (msg.t !== 'hello') return;
-      const id = byTokenHash.get(hashToken(String(msg.token || '')));
+      if (LOGIN_MODE === 'off') { ws.close(4004, 'login off'); return; }
+      const tokenHash = hashToken(String(msg.token || ''));
+      const id = byTokenHash.get(tokenHash);
       const player = id && db.players[id];
-      if (!player) { ws.close(4003, 'bad token'); return; }
+      if (!player || !allowedOnline(player)) { ws.close(4003, 'bad token'); return; }
       clearTimeout(hello);
       const room = pickRoom();
       rooms.get(room).add(ws);
-      clients.set(ws, { player, room, state: null, lastChat: 0, chatCount: 0 });
+      clients.set(ws, { player, room, tokenHash, state: null, lastChat: 0, chatCount: 0 });
       ws.send(JSON.stringify({ t: 'welcome', id: player.id, room, max: ROOM_SIZE, profile: publicProfile(player) }));
       broadcast(room, { t: 'sys', text: `${player.name} masuk kota` }, ws);
       return;
@@ -400,7 +493,7 @@ setInterval(() => {
 }, TICK_MS);
 
 server.listen(PORT, () => {
-  console.log(`Neon Harbor server on :${PORT} | top up: ${SERVER_KEY ? (IS_PRODUCTION ? 'Midtrans PRODUCTION' : 'Midtrans Sandbox') : DEMO_ALLOWED ? 'Mode Demo' : 'off'} | data: ${DB_FILE}`);
+  console.log(`Neon Harbor server on :${PORT} | login: ${LOGIN_MODE} | top up: ${SERVER_KEY ? (IS_PRODUCTION ? 'Midtrans PRODUCTION' : 'Midtrans Sandbox') : DEMO_ALLOWED ? 'Mode Demo' : 'off'} | data: ${DB_FILE}`);
 });
 
 process.on('SIGTERM', () => { persist(true); process.exit(0); });

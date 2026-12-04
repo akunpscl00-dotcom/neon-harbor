@@ -184,3 +184,14 @@ html.touch #chat-log { font-size: 11px; }
 #shop .panel.small { max-height: 90vh; }
 #online-ui .key { opacity: 0.6; font-size: 11px; }
 html.touch #online-ui .key { display: none; }
+/* Google login panel */
+#login { pointer-events: auto; z-index: 30; background: rgba(14, 6, 26, 0.82); padding: 16px; box-sizing: border-box; }
+#login.hidden { display: none; }
+#login .login-panel { height: auto; display: block; pointer-events: auto; max-width: 420px; width: 100%; box-sizing: border-box; padding: 18px; text-align: center; max-height: 100%; overflow-y: auto; }
+#login .login-panel p { margin: 8px 0; line-height: 1.4; }
+#login .login-label { font-weight: bold; margin: 12px 0 8px; color: var(--gold); }
+#login #login-google { display: flex; justify-content: center; min-height: 44px; margin-bottom: 8px; }
+#login label { display: block; text-align: left; font-size: 14px; margin: 10px 0; }
+#login label.hidden { display: none; }
+#login .small { font-size: 12px; opacity: 0.75; }
+#login #login-close { margin-top: 8px; }
