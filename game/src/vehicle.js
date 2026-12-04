@@ -60,14 +60,32 @@ export class Vehicle {
       g.add(mesh);
       return mesh;
     };
-    add(new THREE.BoxGeometry(m.wid, lower, m.len), body, 0, 0.35 + lower / 2, 0);
+    this.bodyMeshes = [];
+    if (m.bike) return this.buildBike(g, add, body);
+    this.bodyMeshes.push(add(new THREE.BoxGeometry(m.wid, lower, m.len), body, 0, 0.35 + lower / 2, 0));
     let cabinLen = m.len * m.cabin;
     let cabinZ = -m.len * 0.06;
-    if (this.modelId === 'tidewater') { cabinLen = m.len * 0.86; cabinZ = -m.len * 0.04; }
+    if (this.modelId === 'tidewater' || this.modelId === 'ambulans') { cabinLen = m.len * 0.86; cabinZ = -m.len * 0.04; }
     if (this.modelId === 'dune') { cabinZ = m.len * 0.08; }
     const cabinH = m.hgt * 0.45;
     add(new THREE.BoxGeometry(m.wid * 0.86, cabinH, cabinLen), glassMat, 0, 0.35 + lower + cabinH / 2, cabinZ);
-    add(new THREE.BoxGeometry(m.wid * 0.88, 0.08, cabinLen * 0.92), body, 0, 0.35 + lower + cabinH + 0.04, cabinZ);
+    this.bodyMeshes.push(add(new THREE.BoxGeometry(m.wid * 0.88, 0.08, cabinLen * 0.92), body, 0, 0.35 + lower + cabinH + 0.04, cabinZ));
+    if (this.modelId === 'taksi') {
+      add(new THREE.BoxGeometry(0.9, 0.28, 0.4), new THREE.MeshLambertMaterial({ color: '#111', emissive: '#ffd60a', emissiveIntensity: 0.6 }), 0, 0.35 + lower + cabinH + 0.22, cabinZ);
+      add(new THREE.BoxGeometry(m.wid + 0.02, 0.18, m.len * 0.7), bodyMat('#111111'), 0, 0.35 + lower * 0.5, 0);
+    }
+    if (this.modelId === 'ambulans') {
+      add(new THREE.BoxGeometry(m.wid + 0.02, 0.3, m.len * 0.98), bodyMat('#e63946'), 0, 0.35 + lower * 0.75, 0);
+      add(new THREE.BoxGeometry(0.2, 0.7, 0.7), bodyMat('#e63946'), m.wid / 2 + 0.02, 0.35 + lower + cabinH * 0.6, -0.4);
+      add(new THREE.BoxGeometry(0.7, 0.2, 0.2), bodyMat('#e63946'), m.wid / 2 + 0.02, 0.35 + lower + cabinH * 0.6, -0.4);
+    }
+    if (m.lights) {
+      this.barRed = new THREE.MeshLambertMaterial({ color: '#ff2d55', emissive: '#ff2d55', emissiveIntensity: 0 });
+      this.barBlue = new THREE.MeshLambertMaterial({ color: '#2d7bff', emissive: '#2d7bff', emissiveIntensity: 0 });
+      const y = 0.35 + lower + cabinH + 0.16;
+      add(new THREE.BoxGeometry(0.6, 0.18, 0.3), this.barRed, -0.35, y, cabinZ + cabinLen * 0.4);
+      add(new THREE.BoxGeometry(0.6, 0.18, 0.3), this.barBlue, 0.35, y, cabinZ + cabinLen * 0.4);
+    }
     if (this.modelId === 'dune') {
       add(new THREE.BoxGeometry(m.wid, 0.4, 0.12), body, 0, 0.35 + lower + 0.2, -m.len / 2 + 0.06);
     }
@@ -103,6 +121,48 @@ export class Vehicle {
     return g;
   }
 
+  /** Motor ojek: a thin body, a seat, two wheels. */
+  buildBike(g, add, body) {
+    const m = this.model;
+    this.bodyMeshes.push(add(new THREE.BoxGeometry(0.42, 0.45, 1.5), body, 0, 0.75, 0.05));
+    add(new THREE.BoxGeometry(0.36, 0.14, 0.8), charMat, 0, 1.04, -0.25);
+    add(new THREE.BoxGeometry(0.7, 0.06, 0.06), trimMat, 0, 1.15, 0.72);
+    this.headMat = new THREE.MeshLambertMaterial({ color: '#fff9e0', emissive: '#fff2c0', emissiveIntensity: 0.2 });
+    this.tailMat = new THREE.MeshLambertMaterial({ color: '#b3001b', emissive: '#ff1a1a', emissiveIntensity: 0.2 });
+    add(new THREE.BoxGeometry(0.2, 0.16, 0.06), this.headMat, 0, 0.95, m.len / 2 - 0.2);
+    add(new THREE.BoxGeometry(0.2, 0.12, 0.06), this.tailMat, 0, 0.9, -m.len / 2 + 0.2);
+    this.wheels = [];
+    for (const sz of [1, -1]) {
+      const pivot = new THREE.Group();
+      pivot.position.set(0, 0.38, sz * (m.len / 2 - 0.35));
+      const wheel = new THREE.Mesh(wheelGeo, wheelMat);
+      wheel.scale.set(0.5, 1, 1);
+      pivot.add(wheel);
+      g.add(pivot);
+      this.wheels.push({ pivot, wheel, front: sz > 0 });
+    }
+    return g;
+  }
+
+  /**
+   * Garasi (phase 2): paint, velg colour, neon underglow, engine level. look = { p, r, n, e } (colours / level).
+   * Used for your own car and for other players' cars (the server sends their look).
+   */
+  applyLook(look) {
+    if (!look) return;
+    if (look.p) { this.color = look.p; for (const mesh of this.bodyMeshes || []) mesh.material = bodyMat(look.p); }
+    if (look.r) for (const w of this.wheels) w.wheel.material = bodyMat(look.r);
+    if (this.neon) { this.group.remove(this.neon); this.neon = null; }
+    if (look.n) {
+      const m = this.model;
+      this.neon = new THREE.Mesh(new THREE.PlaneGeometry(m.wid + 0.9, m.len + 0.9), new THREE.MeshBasicMaterial({ color: look.n, transparent: true, opacity: 0.55, depthWrite: false }));
+      this.neon.rotation.x = -Math.PI / 2;
+      this.neon.position.y = 0.06;
+      this.group.add(this.neon);
+    }
+    this.boost = 1 + 0.07 * (look.e || 0); // mesin level 1-3: +7% speed and pull per level
+  }
+
   get forwardX() { return Math.sin(this.heading); }
   get forwardZ() { return Math.cos(this.heading); }
 
@@ -120,10 +180,10 @@ export class Vehicle {
     let rz = fx;
     let forward = this.vx * fx + this.vz * fz;
     let lateral = this.vx * rx + this.vz * rz;
-    const top = m.maxSpeed * (this.health < 30 ? 0.7 : 1);
+    const top = m.maxSpeed * (this.boost || 1) * (this.health < 30 ? 0.7 : 1);
     if (controls.throttle > 0) {
       const room = Math.max(0, 1 - forward / top);
-      forward += m.accel * controls.throttle * (0.35 + room * 0.65) * dt * (forward < 0 ? 2.2 : 1);
+      forward += m.accel * (this.boost || 1) * controls.throttle * (0.35 + room * 0.65) * dt * (forward < 0 ? 2.2 : 1);
     }
     if (controls.brake > 0) {
       if (forward > 0.5) forward -= 30 * controls.brake * dt;

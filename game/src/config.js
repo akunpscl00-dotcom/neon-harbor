@@ -55,6 +55,10 @@ export const VEHICLES = {
   sabre: { name: 'Sabre GT', len: 4.6, wid: 2.0, hgt: 1.1, cabin: 0.42, maxSpeed: 52, accel: 22, grip: 8.5, value: 2600, colors: ['#ef233c', '#fca311', '#00f5d4', '#f72585'] },
   dune: { name: 'Dune Pickup', len: 5.2, wid: 2.1, hgt: 1.7, cabin: 0.45, maxSpeed: 31, accel: 11, grip: 6.5, value: 650, colors: ['#bc6c25', '#606c38', '#dda15e', '#fefae0'] },
   cruiser: { name: 'Halcyon PD Cruiser', len: 4.9, wid: 2.0, hgt: 1.45, cabin: 0.55, maxSpeed: 34, accel: 12, grip: 8, value: 0, colors: ['#f8f9fa'], police: true },
+  // kendaraan kerjaan (phase 2): spawned for the job, never in traffic, can't be sold
+  taksi: { name: 'Taksi Pelabuhan', len: 4.7, wid: 1.95, hgt: 1.4, cabin: 0.55, maxSpeed: 36, accel: 13, grip: 7.5, value: 0, colors: ['#ffd60a'], job: true },
+  ambulans: { name: 'Ambulans Saint Mira', len: 5.4, wid: 2.2, hgt: 2.3, cabin: 0.75, maxSpeed: 37, accel: 13, grip: 7, value: 0, colors: ['#f8f9fa'], job: true, lights: true },
+  motor: { name: 'Motor Ojek', len: 2.1, wid: 0.8, hgt: 1.0, cabin: 0, maxSpeed: 35, accel: 16, grip: 8, value: 0, colors: ['#2ec4b6'], job: true, bike: true },
   courier: { name: 'Ferro Courier', len: 5.0, wid: 2.1, hgt: 1.5, cabin: 0.55, maxSpeed: 40, accel: 15, grip: 7.5, value: 0, colors: ['#1b1b2f'] },
 };
 export const TRAFFIC_MODELS = ['vela', 'marlin', 'marlin', 'tidewater', 'dune', 'vela', 'sabre'];

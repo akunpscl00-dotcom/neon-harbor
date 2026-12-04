@@ -88,7 +88,7 @@ const CHEST_SPOTS = [];
 for (let i = 1; i < 9; i += 1) for (let j = 1; j < 9; j += 1) CHEST_SPOTS.push({ x: roadCenter(i) + 9.5, z: roadCenter(j) + 9.5 });
 const BOSS_SPOTS = PARKS.map(([bx, bz, name]) => ({ x: blockCenter(bx), z: blockCenter(bz), place: name }));
 
-export function createEvents({ db, persist, isGM, notifyPlayer, broadcast, publicProfile, roomPlayers, nowFn = Date.now }) {
+export function createEvents({ db, persist, isGM, notifyPlayer, broadcast, publicProfile, roomPlayers, nowFn = Date.now, onStat = () => {} }) {
   const C = EVENT_CONFIG;
   const huntByRoom = new Map(); // room -> hunt state
   let huntSeq = 0;
@@ -229,6 +229,7 @@ export function createEvents({ db, persist, isGM, notifyPlayer, broadcast, publi
       if (!ch || ch.takenBy || !near(c, ch.x, ch.z, 5)) return;
       ch.takenBy = p.name;
       const g = grant(p, C.hunt.chestReward, 'peti');
+      onStat(p, 'chest');
       persist();
       tell(p, g, `Peti harta! ${describe(g)}`);
       broadcast(c.room, { t: 'hunt', hunt: h });
@@ -244,6 +245,7 @@ export function createEvents({ db, persist, isGM, notifyPlayer, broadcast, publi
       if (b.hp === 0) {
         b.killedBy = p.name;
         const g = grant(p, C.hunt.boss.reward, 'bos');
+        onStat(p, 'boss');
         persist(true);
         tell(p, g, `Kamu kalahkan ${b.name}! ${describe(g)}`);
         broadcast(c.room, { t: 'sys', text: `${p.name} mengalahkan ${b.name} dan dapat kostum Pemburu Harta!` });

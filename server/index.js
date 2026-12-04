@@ -31,7 +31,10 @@ import { HOUSES, PREMIUM_ITEMS, TOPUP_PACKAGES, TITLES, GM_TITLE, findHouse, fin
 import { OLD_ITEMS, itemCurrency, itemPrice, WEAPON_SKINS, findSkin } from '../game/src/catalog.js';
 import { NEWBIE_TITLE, FIRST_TOPUP_PROMO, REGULAR_TOPUP_BONUS, promoTierFor, promoBonus, regularBonus } from '../game/src/catalog.js';
 import { COSTUMES, findCostume } from '../game/src/costumes.js';
+import { PVP, HEIST } from '../game/src/jobs.js';
 import { createEvents } from './events.js';
+import { createSocial } from './social.js';
+import { GARAGE_MODS } from '../game/src/catalog.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const GAME_DIR = path.resolve(HERE, '../game');
@@ -125,7 +128,7 @@ function cleanName(raw) {
  * all houses, shop items (weapons, ammo, food, cars, gifts), costumes (also event-only) and weapon skins.
  */
 function gmOwns() {
-  return [...HOUSES.map((h) => h.id), ...PREMIUM_ITEMS.map((i) => i.id), ...COSTUMES.map((c) => c.id), ...WEAPON_SKINS.map((x) => x.id)];
+  return [...HOUSES.map((h) => h.id), ...PREMIUM_ITEMS.map((i) => i.id), ...COSTUMES.map((c) => c.id), ...WEAPON_SKINS.map((x) => x.id), ...GARAGE_MODS.map((m) => m.id)];
 }
 /** Every id in the catalogue (tests check the GM owns all of them). */
 export const allCatalogIds = () => gmOwns();
@@ -185,6 +188,12 @@ function extraProfile(p, gm) {
     skinOn: p.skinOn || {},
     starterTitle: p.starterTitle || null,
     promo: gm ? { claimed: true, tier: null } : { claimed: !!p.promo, tier: p.promo ? p.promo.tier : null },
+    mods: gm ? GARAGE_MODS.map((m) => m.id) : p.mods || [],
+    carMods: p.carMods || {},
+    gang: p.gang && db.gangs && db.gangs[p.gang] ? { id: p.gang, tag: db.gangs[p.gang].tag, name: db.gangs[p.gang].name, leader: db.gangs[p.gang].leader === p.id } : null,
+    playMin: Math.floor((p.playSec || 0) / 60),
+    newbie: !gm && (p.playSec || 0) < PVP.newbieMin * 60,
+    heistReadyIn: Math.max(0, (p.heistAt || 0) + HEIST.cooldownMin * 60_000 - Date.now()),
   };
 }
 
@@ -415,6 +424,7 @@ async function googleLogin(req, res, body) {
   }
   p.email = typeof claims.email === 'string' ? claims.email.slice(0, 120) : null; // kept server-side only (support, GM check)
   p.emailVerified = claims.email_verified === true || claims.email_verified === 'true';
+  if (db.bans && db.bans[p.id]) { send(res, 403, { error: `Akun diblokir: ${db.bans[p.id].reason}`, ban: db.bans[p.id] }); return; }
   if (blockedByMaintenance(p)) { send(res, 503, maintBody()); return; }
   p.lastLogin = new Date().toISOString();
   const token = newSession(p);
@@ -486,6 +496,7 @@ async function api(req, res, url) {
     send(res, 200, { maintenance: maintenance() });
     return;
   }
+  if (db.bans && db.bans[p.id] && route !== 'POST /api/logout') { send(res, 403, { error: `Akun diblokir: ${db.bans[p.id].reason}`, ban: db.bans[p.id] }); return; }
   if (route !== 'POST /api/logout' && blockedByMaintenance(p)) { send(res, 503, maintBody()); return; }
   if (route === 'POST /api/logout') {
     dropSession(p, bearerHash(req));
@@ -499,8 +510,8 @@ async function api(req, res, url) {
   if (route === 'POST /api/name') { p.name = cleanName(body.name); persist(); send(res, 200, { profile: publicProfile(p) }); return; }
   if (route === 'POST /api/sync') {
     // in-game cash is earned by the game running on the phone, so it is reported by the client
-    const cash = Math.floor(Number(body.cash));
-    if (Number.isFinite(cash) && cash >= 0 && cash <= 100_000_000) p.cash = cash;
+    // anti-cheat: the phone may only raise its Koin by what it could have earned (server/social.js)
+    social.reportCash(p, Math.floor(Number(body.cash)));
     persist();
     send(res, 200, { profile: publicProfile(p) });
     return;
@@ -531,8 +542,7 @@ async function api(req, res, url) {
     if (owned) { send(res, 409, { error: house ? 'rumah ini sudah punyamu' : 'sudah punya' }); return; }
     if (item && item.needs && !ownsWeapon(p, item.needs)) { send(res, 409, { error: `beli ${item.needs === 'bazooka' ? 'Basoka' : 'senjatanya'} dulu` }); return; }
     if (currency === 'koin') {
-      const cash = Math.floor(Number(body.cash ?? p.cash));
-      if (Number.isFinite(cash) && cash >= 0 && cash <= 100_000_000) p.cash = cash;
+      if (body.cash != null) social.reportCash(p, Math.floor(Number(body.cash)));
       if (p.cash < price) { send(res, 402, { error: 'Koin kurang' }); return; }
       p.cash -= price;
     } else {
@@ -546,6 +556,59 @@ async function api(req, res, url) {
     }
     persist(true);
     send(res, 200, { profile: publicProfile(p), grant: house ? { house: house.id } : { item: item.id }, currency, price });
+    return;
+  }
+  // ---------------------------------------------------------------- phase 2: kerja, misi, peringkat, garasi, teman, geng
+  if (route === 'POST /api/job/start') {
+    const r = social.startJob(p, String(body.id || ''), null);
+    if (r.error) { send(res, r.status, { error: r.error }); return; }
+    persist();
+    send(res, 200, r);
+    return;
+  }
+  if (route === 'POST /api/job/finish') {
+    if (body.cash != null) social.reportCash(p, Math.floor(Number(body.cash)));
+    const r = social.finishJob(p, body, posOfPlayer);
+    if (r.error) { send(res, r.status, { error: r.error, profile: publicProfile(p) }); return; }
+    send(res, 200, { ...r, profile: publicProfile(p) });
+    return;
+  }
+  if (route === 'POST /api/job/cancel') { p.job = null; persist(); send(res, 200, { ok: true }); return; }
+  if (route === 'GET /api/daily') { send(res, 200, { daily: social.dailyState(p) }); return; }
+  if (route === 'POST /api/daily/claim') {
+    if (body.cash != null) social.reportCash(p, Math.floor(Number(body.cash)));
+    const r = social.claimDaily(p, String(body.id || ''));
+    if (r.error) { send(res, r.status, { error: r.error }); return; }
+    send(res, 200, { ...r, daily: social.dailyState(p), profile: publicProfile(p) });
+    return;
+  }
+  if (route === 'GET /api/leaderboard') { social.weeklyReset(); send(res, 200, social.boards(p)); return; }
+  if (route === 'POST /api/garage/buy') {
+    const r = social.buyMod(p, String(body.id || ''), body.cash != null ? Math.floor(Number(body.cash)) : NaN);
+    if (r.error) { send(res, r.status, { error: r.error, profile: publicProfile(p) }); return; }
+    send(res, 200, { ...r, profile: publicProfile(p) });
+    return;
+  }
+  if (route === 'POST /api/garage/set') {
+    const r = social.setMods(p, String(body.car || ''), body.set || {});
+    if (r.error) { send(res, r.status, { error: r.error }); return; }
+    send(res, 200, { ...r, profile: publicProfile(p) });
+    return;
+  }
+  if (route === 'GET /api/social') { send(res, 200, social.social(p)); return; }
+  const sm = /^POST \/api\/(friend|gang)\/(request|accept|remove|create|join|leave|kick)$/.exec(route);
+  if (sm) {
+    const k = `${sm[1]}/${sm[2]}`;
+    const cash = body.cash != null ? Math.floor(Number(body.cash)) : NaN;
+    const r = k === 'friend/request' ? social.friendRequest(p, body.name || body.id)
+      : k === 'friend/accept' ? social.acceptFriend(p, String(body.id || ''))
+        : k === 'friend/remove' ? social.removeFriend(p, String(body.id || ''))
+          : k === 'gang/create' ? social.gangCreate(p, body, cash)
+            : k === 'gang/join' ? social.gangJoin(p, String(body.id || ''))
+              : k === 'gang/leave' ? social.gangLeave(p)
+                : k === 'gang/kick' ? social.gangKick(p, String(body.id || '')) : { status: 404, error: 'not found' };
+    if (r.error) { send(res, r.status, { error: r.error }); return; }
+    send(res, 200, { ...r, social: social.social(p), profile: publicProfile(p) });
     return;
   }
   // ---- skin senjata (Berlian), seen by everyone in the room
@@ -644,7 +707,12 @@ const DEV_CLOCK = process.env.NODE_ENV !== 'production' && process.env.DEV_CLOCK
 let clockOffset = process.env.NODE_ENV !== 'production' && process.env.EVENT_NOW && Number.isFinite(Date.parse(process.env.EVENT_NOW)) ? Date.parse(process.env.EVENT_NOW) - Date.now() : 0;
 const eventNow = () => Date.now() + clockOffset;
 const roomMembers = (room) => [...(rooms.get(room) || [])].map((ws) => clients.get(ws)?.player).filter(Boolean);
-const events = createEvents({ db, persist, isGM, notifyPlayer, broadcast, publicProfile, nowFn: eventNow });
+const events = createEvents({ db, persist, isGM, notifyPlayer, broadcast, publicProfile, nowFn: eventNow, onStat: (p, k) => social.stat(p, k) });
+const social = createSocial({ db, persist, isGM, notifyPlayer, broadcast, publicProfile, clients, rooms, nowFn: eventNow });
+social.setOwnsWeapon(ownsWeapon);
+setInterval(() => social.tick(), 5000).unref();
+/** Last position the server saw for an online player (for job / heist checks). */
+function posOfPlayer(p) { for (const [, c] of clients) if (c.player.id === p.id && c.state) return { x: c.state.x, z: c.state.z }; return null; }
 setInterval(() => events.tick([...rooms.keys()]), 5000).unref();
 const roomTick = (room) => events.tick([room]);
 let roomSeq = 0;
@@ -683,11 +751,13 @@ wss.on('connection', (ws) => {
       const player = id && db.players[id];
       if (!player || !allowedOnline(player)) { ws.close(4003, 'bad token'); return; }
       if (blockedByMaintenance(player)) { ws.send(JSON.stringify({ t: 'maint', maintenance: maintenance(), kick: true })); ws.close(4006, 'maintenance'); return; }
+      if (db.bans[player.id]) { ws.send(JSON.stringify({ t: 'kicked', ban: true, reason: db.bans[player.id].reason })); ws.close(4007, 'banned'); return; }
       clearTimeout(hello);
-      const room = pickRoom();
+      const fr = msg.join ? social.roomOfFriend(player, String(msg.join), ROOM_SIZE) : null;
+      const room = fr ? fr.room : pickRoom();
       rooms.get(room).add(ws);
-      clients.set(ws, { player, room, tokenHash, state: null, lastChat: 0, chatCount: 0 });
-      ws.send(JSON.stringify({ t: 'welcome', id: player.id, room, max: ROOM_SIZE, profile: publicProfile(player) }));
+      clients.set(ws, { player, room, tokenHash, state: null, lastChat: 0, chatCount: 0, hp: 100, allowJumpUntil: Date.now() + 5000 });
+      ws.send(JSON.stringify({ t: 'welcome', id: player.id, room, max: ROOM_SIZE, profile: publicProfile(player), near: fr ? fr.at : null }));
       roomTick(room);
       const hunt = events.huntOf(room);
       if (hunt) ws.send(JSON.stringify({ t: 'hunt', hunt }));
@@ -697,20 +767,36 @@ wss.on('connection', (ws) => {
     if (msg.t === 's') {
       const x = num(msg.x, 2000); const z = num(msg.z, 2000);
       if (x === null || z === null) return;
+      if (!social.checkMove(c, x, z)) return; // anti-cheat: impossible jump, position not accepted
+      c.inHouse = !!msg.in;
+      if (Number.isFinite(msg.hp)) c.hp = Math.max(1, Math.min(100, Math.round(msg.hp)));
       c.state = {
         x, z, y: num(msg.y, 500) ?? 0, h: num(msg.h, 100) ?? 0, sp: num(msg.sp, 200) ?? 0,
         v: typeof msg.v === 'string' ? msg.v.slice(0, 16) : null, c: typeof msg.c === 'string' ? msg.c.slice(0, 9) : null,
         w: typeof msg.w === 'string' ? msg.w.slice(0, 12) : 'fists', a: msg.a ? 1 : 0,
       };
     } else if (msg.t === 'chat') {
-      const now = Date.now();
-      if (now - c.lastChat < 1000) return;
-      c.lastChat = now;
-      const text = String(msg.text || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 120);
-      if (text) broadcast(c.room, { t: 'chat', from: c.player.name, id: c.player.id, g: titleId(c.player), gm: isGM(c.player), text });
+      const text = social.chat(c, msg.text); // filter (***), anti-spam, mute
+      if (!text) return;
+      if (msg.ch === 'geng') { if (!social.gangChat(c, text)) ws.send(JSON.stringify({ t: 'sys', text: 'Kamu belum punya geng' })); return; }
+      broadcast(c.room, { t: 'chat', from: c.player.name, id: c.player.id, g: titleId(c.player), gm: isGM(c.player), text });
     } else if (msg.t === 'hunt') {
       events.onHunt(c, msg);
+    } else if (msg.t === 'report') {
+      ws.send(JSON.stringify({ t: 'reportres', ...social.report(c, msg) }));
+    } else if (msg.t === 'hit') {
+      social.onHit(c, msg, maintenance().on);
+    } else if (msg.t === 'npc') {
+      const got = social.onNpcKill(c, msg);
+      if (got) ws.send(JSON.stringify({ t: 'wallet', profile: publicProfile(c.player), grant: { cash: got }, quiet: true }));
+    } else if (msg.t === 'escape') {
+      social.onEscape(c);
+    } else if (msg.t === 'tp') {
+      // respawn / hospital / garage: the next big jump is expected (max once per 5 s)
+      if (!c.lastTp || Date.now() - c.lastTp > 5000) { c.lastTp = Date.now(); c.allowJumpUntil = Date.now() + 2500; }
     } else if (msg.t === 'gm') {
+      const mod = social.moderate(c, msg);
+      if (mod) { ws.send(JSON.stringify({ t: 'gmres', op: msg.op, ...mod })); return; }
       const r = events.onGM(c, msg, roomMembers);
       ws.send(JSON.stringify({ t: 'gmres', op: msg.op, ...r }));
     }
@@ -734,7 +820,7 @@ setInterval(() => {
     const list = [];
     for (const ws of set) {
       const c = clients.get(ws);
-      if (c && c.state) list.push({ ...c.state, id: c.player.id, n: c.player.name, g: titleId(c.player), gm: isGM(c.player), k: c.player.costume || null, sk: (c.player.skinOn || {})[c.state.w] || null });
+      if (c && c.state) list.push({ ...c.state, id: c.player.id, n: c.player.name, g: titleId(c.player), gm: isGM(c.player), k: c.player.costume || null, sk: (c.player.skinOn || {})[c.state.w] || null, cl: c.state.v ? social.carLook(c.player, c.state.v) : null, gt: c.player.gang && db.gangs[c.player.gang] ? db.gangs[c.player.gang].tag : null });
     }
     broadcast(roomId, { t: 'snap', ts: now, p: list });
   }

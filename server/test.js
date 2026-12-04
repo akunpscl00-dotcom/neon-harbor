@@ -80,7 +80,7 @@ const call = async (base, method, url, body, token) => {
 async function testMidtrans() {
   console.log('--- Midtrans mode (fake key, local mock API)');
   const base = 'http://127.0.0.1:18902';
-  const s = startServer(18902, { MIDTRANS_SERVER_KEY: FAKE_KEY, MIDTRANS_SNAP_URL: 'http://127.0.0.1:18901/snap', MIDTRANS_API_URL: 'http://127.0.0.1:18901', NODE_ENV: 'production', ALLOW_GUEST: '1' });
+  const s = startServer(18902, { MIDTRANS_SERVER_KEY: FAKE_KEY, MIDTRANS_SNAP_URL: 'http://127.0.0.1:18901/snap', MIDTRANS_API_URL: 'http://127.0.0.1:18901', NODE_ENV: 'production', ALLOW_GUEST: '1', KOIN_START_ALLOW: '100000' });
   try {
     const h = await waitUp(base);
     ok(h.topup === 'midtrans-sandbox', `health reports Sandbox (${h.topup})`);
@@ -166,7 +166,7 @@ async function testMidtrans() {
     // persistence across restart
     s.child.kill('SIGTERM');
     await sleep(400);
-    const s3 = spawn(process.execPath, [path.join(HERE, 'index.js')], { env: { ...process.env, PORT: '18902', DATA_DIR: s.dataDir, MIDTRANS_SERVER_KEY: FAKE_KEY, NODE_ENV: 'production', ALLOW_GUEST: '1' }, stdio: 'ignore' });
+    const s3 = spawn(process.execPath, [path.join(HERE, 'index.js')], { env: { ...process.env, PORT: '18902', DATA_DIR: s.dataDir, MIDTRANS_SERVER_KEY: FAKE_KEY, NODE_ENV: 'production', ALLOW_GUEST: '1', KOIN_START_ALLOW: '100000' }, stdio: 'ignore' });
     await waitUp(base);
     me = await call(base, 'GET', '/api/me', null, tok);
     ok(me.status === 200 && me.j.profile.houses.length === 1 && me.j.profile.permanent.length === 5 && me.j.profile.permanent.includes('w_ak47') && me.j.profile.skins.includes('pistol_neon') && me.j.profile.costumes.includes('starter_neon') && me.j.profile.promo.tier === 'starter', 'account, houses, items, promo AK47 + costume survive a server restart');
