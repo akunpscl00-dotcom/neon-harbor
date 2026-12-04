@@ -1,5 +1,6 @@
 // The HUD: money, clock, heat, weapon, health and armour, vehicle and radio, mission objective,
 // subtitles, feed, prompts and the big centre-screen titles.
+import { t, tPrompt, tSubtitle } from './i18n.js';
 import { WEAPONS } from './config.js';
 import { clockText } from './sky.js';
 import { drawMinimap } from './minimap.js';
@@ -116,8 +117,8 @@ export class Hud {
   }
 
   setObjective(title, text) {
-    $('hud-mission-title').textContent = title;
-    $('hud-mission-text').textContent = text;
+    $('hud-mission-title').textContent = t(title);
+    $('hud-mission-text').textContent = t(text);
     $('hud-objective').classList.toggle('empty', !title);
   }
 
@@ -126,17 +127,17 @@ export class Hud {
   }
 
   subtitle(html) {
-    $('hud-subtitle').innerHTML = html;
+    $('hud-subtitle').innerHTML = tSubtitle(html);
   }
 
   setPrompt(html) {
-    this.prompt = html;
+    this.prompt = tPrompt(html);
     this.promptSet = true;
   }
 
   feed(text) {
     const el = document.createElement('div');
-    el.textContent = text;
+    el.textContent = t(text);
     $('hud-feed').appendChild(el);
     setTimeout(() => el.remove(), 4000);
     while ($('hud-feed').children.length > 5) $('hud-feed').firstChild.remove();
@@ -148,7 +149,7 @@ export class Hud {
 
   big(title, sub = '') {
     const el = $('hud-big');
-    el.innerHTML = `${title}<small>${sub}</small>`;
+    el.innerHTML = `${t(title)}<small>${t(sub)}</small>`;
     el.classList.add('show');
     this.bigTimer = 3.2;
   }

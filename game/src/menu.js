@@ -8,6 +8,7 @@ import { hasSave, readSave, writeSettings } from './save.js';
 import { drawFullMap } from './minimap.js';
 import { play, volume, setVolumes } from './audio.js';
 import { STORY } from './missions.js';
+import { t, tr, getLang, toggleLang, LANGS } from './i18n.js';
 import { menuPhase2, PHASE2_TABS, PHASE2_TITLES } from './menu2.js';
 
 const $ = (id) => document.getElementById(id);
@@ -56,15 +57,16 @@ export class Menu {
   showTitle() {
     $('title').classList.remove('hidden');
     const items = [
-      ['Continue', () => this.game.continueGame(), !hasSave()],
-      ['New Game', () => this.game.newGame(), false],
+      [t('Continue'), () => this.game.continueGame(), !hasSave()],
+      [t('New Game'), () => this.game.newGame(), false],
       [this.onlineLabel(), () => this.goOnline(), false],
       ...(this.game.online && this.game.online.loginMode === 'google' && this.game.online.loggedIn
         ? [[`Keluar akun (${this.game.online.profile.name})`, () => this.logout(), false]] : []),
       ['Info Pembaruan', () => this.openBulletin(), false],
       ['Syarat & Kebijakan', () => window.open('legal/syarat.html', '_blank', 'noopener'), false],
-      ['Controls', () => this.openInfo('controls'), false],
-      ['Credits', () => this.openInfo('credits'), false],
+      [t('Controls'), () => this.openInfo('controls'), false],
+      [t('Credits'), () => this.openInfo('credits'), false],
+      [this.langLabel(), () => { toggleLang(); this.showTitle(); this.titleIndex = this.titleButtons.length - 1; this.markTitle(); }, false],
     ];
     const menu = $('title-menu');
     menu.innerHTML = '';
@@ -84,6 +86,8 @@ export class Menu {
   }
 
   /** A strip on the title screen while the server is in maintenance (offline play stays open). */
+  langLabel() { return getLang() === 'en' ? `Language: ${LANGS.en} (ganti ke Indonesia)` : `Bahasa: ${LANGS.id} (switch to English)`; }
+
   maintLine() {
     let el = $('title-maint');
     const m = this.game.online && this.game.online.maintenance;
@@ -292,8 +296,8 @@ export class Menu {
 
   renderPause() {
     const tabs = this.infoOnly
-      ? [[this.tab, this.tab === 'controls' ? 'Controls' : 'Credits'], ['back', 'Back']]
-      : [['map', 'Map'], ['story', 'Story'], ['stats', 'Stats'], ['settings', 'Settings'], ['controls', 'Controls'], ['game', 'Game']];
+      ? [[this.tab, t(this.tab === 'controls' ? 'Controls' : 'Credits')], ['back', t('Back')]]
+      : [['map', 'Map'], ['story', 'Story'], ['stats', 'Stats'], ['settings', 'Settings'], ['controls', 'Controls'], ['game', 'Game']].map(([a, b]) => [a, t(b)]);
     const bar = $('pause-tabs');
     bar.innerHTML = '';
     for (const [id, label] of tabs) {
@@ -320,8 +324,8 @@ export class Menu {
     } else if (this.tab === 'story') {
       const log = g.missions.briefLog();
       const next = STORY[g.missions.next];
-      body.innerHTML = `<div class="log"><h3>Nico Vale &middot; Port Halcyon</h3>${log.map((m) => `<p><b>${m.title}.</b> ${m.text}</p>`).join('') || '<p>Nico just got off the bus at Bayview.</p>'}
-        ${next ? `<h3>Next</h3><p><b>${next.title}</b> &middot; ${next.giver === 'Nico' ? 'in progress' : `see ${next.giver} (yellow ${next.giver[0]} on the map)`}</p>` : '<h3>Story complete</h3><p>The Ferro Ledger is out. Sun Tokens and the city are still waiting.</p>'}</div>`;
+      body.innerHTML = `<div class="log"><h3>Nico Vale &middot; Port Halcyon</h3>${log.map((m) => `<p><b>${t(m.title)}.</b> ${t(m.text)}</p>`).join('') || `<p>${tr('Nico just got off the bus at Bayview.', 'Nico baru turun dari bus di Bayview.')}</p>`}
+        ${next ? `<h3>${tr('Next', 'Berikutnya')}</h3><p><b>${t(next.title)}</b> &middot; ${next.giver === 'Nico' ? tr('in progress', 'sedang jalan') : tr(`see ${next.giver} (yellow ${next.giver[0]} on the map)`, `temui ${next.giver} (huruf kuning ${next.giver[0]} di peta)`)}</p>` : tr('<h3>Story complete</h3><p>The Ferro Ledger is out. Sun Tokens and the city are still waiting.</p>', '<h3>Cerita tamat</h3><p>Buku Besar Ferro udah kebongkar. Sun Token dan kotanya masih nungguin kamu.</p>')}</div>`;
     } else if (this.tab === 'stats') {
       const s = g.stats;
       const rows = [
@@ -329,13 +333,13 @@ export class Menu {
         ['Cars stolen', s.carsStolen], ['Cars sold to Rustline', s.carsSold], ['Distance driven', `${(s.distance / 1000).toFixed(1)} km`],
         ['Takedowns', s.kills], ['Highest heat', s.maxHeat], ['Times flatlined', s.deaths], ['Times arrested', s.busts], ['Time on the streets', `${Math.floor(s.playTime / 60)} min`],
       ];
-      body.innerHTML = `<table>${rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</table>`;
+      body.innerHTML = `<table>${rows.map(([a, b]) => `<tr><td>${t(a)}</td><td>${b}</td></tr>`).join('')}</table>`;
     } else if (this.tab === 'settings') {
       body.innerHTML = '';
       const add = (label, value, min, max, step, onInput) => {
         const row = document.createElement('div');
         row.className = 'row';
-        row.innerHTML = `<span>${label}</span>`;
+        row.innerHTML = `<span>${t(label)}</span>`;
         const input = document.createElement('input');
         Object.assign(input, { type: 'range', min, max, step, value });
         input.addEventListener('input', () => { onInput(Number(input.value)); this.saveSettings(); });
@@ -347,17 +351,29 @@ export class Menu {
       add('Effects volume', volume.sfx, 0, 1, 0.05, (v) => { volume.sfx = v; setVolumes(); });
       add('Mouse sensitivity', g.rig.sensitivity * 1000, 0.8, 6, 0.1, (v) => { g.rig.sensitivity = v / 1000; });
       add('Time of day', g.clock, 0, 23.9, 0.1, (v) => { g.clock = v; });
+      const lr = document.createElement('div');
+      lr.className = 'row';
+      lr.innerHTML = `<span>${tr('Language', 'Bahasa')}</span>`;
+      const lb = document.createElement('button');
+      lb.id = 'lang-toggle';
+      lb.textContent = getLang() === 'en' ? 'English' : 'Indonesia';
+      lb.title = 'Bahasa: Indonesia / English';
+      lb.addEventListener('click', () => { play('click'); toggleLang(); this.renderPause(); });
+      lr.appendChild(lb);
+      body.appendChild(lr);
     } else if (this.tab === 'controls') {
-      body.innerHTML = `<table>${CONTROLS.map(([k, v]) => `<tr><td>${v}</td><td>${k}</td></tr>`).join('')}</table>`;
+      body.innerHTML = `<table>${CONTROLS.map(([k, v]) => `<tr><td>${t(v)}</td><td>${t(k)}</td></tr>`).join('')}</table>`;
     } else if (this.tab === 'credits') {
-      body.innerHTML = `<div class="log"><h3>Neon Harbor</h3><p>An original open-world crime game set in the fictional coastal city of Port Halcyon.</p>
+      body.innerHTML = tr(`<div class="log"><h3>Neon Harbor</h3><p>An original open-world crime game set in the fictional coastal city of Port Halcyon.</p>
         <p>City, characters, vehicles, story, radio music and sound are all made for this game, procedurally, in code. Rendering by three.js (MIT).</p>
-        <p>Made by an AI agent for the make.fun bounty.</p></div>`;
+        <p>Made by an AI agent for the make.fun bounty.</p></div>`, `<div class="log"><h3>Neon Harbor</h3><p>Game kriminal open-world original di kota pantai fiksi Port Halcyon.</p>
+        <p>Kota, karakter, kendaraan, cerita, musik radio dan suara semuanya dibikin khusus buat game ini, langsung lewat kode. Grafis pakai three.js (MIT).</p>
+        <p>Dibikin oleh agen AI untuk bounty make.fun.</p></div>`);
     } else if (this.tab === 'game') {
       const save = readSave();
       body.innerHTML = '';
       const info = document.createElement('p');
-      info.textContent = save ? `Last save: ${new Date(save.savedAt).toLocaleString()} \u00b7 mission ${Math.min(save.next + 1, STORY.length)}` : 'No save yet. Save here or at the Bayview safehouse (H on the map).';
+      info.textContent = save ? tr(`Last save: ${new Date(save.savedAt).toLocaleString()} \u00b7 mission ${Math.min(save.next + 1, STORY.length)}`, `Simpanan terakhir: ${new Date(save.savedAt).toLocaleString('id-ID')} \u00b7 misi ${Math.min(save.next + 1, STORY.length)}`) : tr('No save yet. Save here or at the Bayview safehouse (H on the map).', 'Belum ada simpanan. Simpan di sini atau di rumah aman Bayview (H di peta).');
       body.appendChild(info);
       const buttons = [
         ['Resume', () => g.resume()],
@@ -367,7 +383,7 @@ export class Menu {
       ];
       for (const [label, action, disabled] of buttons) {
         const b = document.createElement('button');
-        b.textContent = label;
+        b.textContent = t(label);
         b.disabled = !!disabled;
         b.style.display = 'block';
         b.style.margin = '8px 0';

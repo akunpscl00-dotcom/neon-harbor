@@ -19,6 +19,7 @@ export const BULLETIN = [
       'Tombol Lapor untuk pemain yang kasar atau curang. Chat kasar otomatis disensor (***), spam dibatasi. GM bisa bisukan, kick dan blokir akun.',
       'Anti-curang: Koin, Berlian, barang dan peluru dicek server. Gerak terlalu cepat / teleport, damage dan tembakan tidak wajar dicatat untuk GM.',
       'Peta kecil sekarang berputar mengikuti arah kamu (panah putih selalu ke atas), ada tanda N (utara), dan pemain lain tampil sebagai panah kecil (teman hijau, geng biru). Peta besar tetap utara di atas.',
+      'Obrolan NPC & cerita sekarang pakai Bahasa Indonesia (Nico, Tante Ines, Dex dan lainnya), termasuk tujuan misi, menu, kontrol dan pesan di layar. Mau balik ke bahasa asli? Pilih Bahasa: Indonesia / English di menu awal atau Pengaturan.',
       'Tidak ada gacha atau kotak acak berbayar.',
     ],
   },
