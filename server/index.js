@@ -18,6 +18,8 @@
 //                             case-insensitively with the Google-verified email. Never commit it.
 //   GM_SUBS                   comma-separated Google account IDs ("sub") that are GM, as an alternative.
 //                             Neither set = nobody is GM. Guest accounts can never be GM.
+//   BREVO_API_KEY / MAIL_FROM / MAIL_FROM_NAME   "Daftar dengan Email" (OTP by email over the Brevo HTTPS
+//                             API; Railway blocks SMTP). Unset = email sign-up OFF. See server/emailauth.js.
 //   EVENT_NOW                 pretend the clock is this time (ISO, e.g. 2026-12-24T20:00+07:00) for events.
 //                             Ignored when NODE_ENV=production. DEV_CLOCK=1 also opens POST /api/dev/clock.
 import http from 'node:http';
@@ -27,6 +29,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { makeGoogleVerifier } from './google.js';
+import { createEmailAuth, hashPassword, verifyPassword, normEmail, validEmail, passwordError } from './emailauth.js';
 import { HOUSES, PREMIUM_ITEMS, TOPUP_PACKAGES, TITLES, GM_TITLE, findHouse, findPremium, findPackage, titleFor, titleRank } from '../game/src/catalog.js';
 import { OLD_ITEMS, itemCurrency, itemPrice, WEAPON_SKINS, findSkin } from '../game/src/catalog.js';
 import { NEWBIE_TITLE, FIRST_TOPUP_PROMO, REGULAR_TOPUP_BONUS, promoTierFor, promoBonus, regularBonus } from '../game/src/catalog.js';
@@ -49,6 +52,7 @@ const SNAP_URL = process.env.MIDTRANS_SNAP_URL || (IS_PRODUCTION ? 'https://app.
 const API_URL = process.env.MIDTRANS_API_URL || (IS_PRODUCTION ? 'https://api.midtrans.com' : 'https://api.sandbox.midtrans.com');
 const GOOGLE_CLIENT_ID = (process.env.GOOGLE_CLIENT_ID || '').trim();
 const LOGIN_MODE = GOOGLE_CLIENT_ID ? 'google' : (process.env.NODE_ENV !== 'production' || process.env.ALLOW_GUEST === '1') ? 'guest' : 'off';
+const EMAIL = createEmailAuth();
 const verifyGoogle = makeGoogleVerifier({ clientId: GOOGLE_CLIENT_ID, ...(process.env.GOOGLE_JWKS_URL ? { jwksUrl: process.env.GOOGLE_JWKS_URL } : {}) });
 // payment methods shown on the Midtrans page: QRIS (any bank / e-wallet app), GoPay, ShopeePay, bank VAs.
 // Midtrans only shows the ones activated on the merchant account.
@@ -95,7 +99,9 @@ const countsForTitle = (o) => o.status === 'paid' && (o.via === 'midtrans' || (o
  * GM (game master = the owner): decided only here, from the Google-verified account and the GM_EMAILS /
  * GM_SUBS env settings. Guests (no Google account) are never GM. The game can't claim it.
  */
-const isGM = (p) => !!(p && p.googleSub && LOGIN_MODE === 'google' && (GM_SUBS.has(p.googleSub) || (p.email && p.emailVerified && GM_EMAILS.has(String(p.email).toLowerCase()))));
+/** A real account: Google, or an email account whose address was verified with an OTP code. */
+const hasAccount = (p) => !!(p && (p.googleSub || (p.emailAccount && p.emailVerified)));
+const isGM = (p) => !!(p && hasAccount(p) && LOGIN_MODE === 'google' && ((p.googleSub && GM_SUBS.has(p.googleSub)) || (p.email && p.emailVerified && GM_EMAILS.has(String(p.email).toLowerCase()))));
 for (const p of Object.values(db.players)) p.spent = 0;
 for (const o of Object.values(db.orders)) {
   const p = db.players[o.playerId];
@@ -116,7 +122,14 @@ function dropSession(p, h) {
   byTokenHash.delete(h);
 }
 /** In Google mode only Google accounts may play online; leftover guest accounts can only be linked. */
-const allowedOnline = (p) => (LOGIN_MODE === 'google' ? !!p.googleSub : LOGIN_MODE === 'guest');
+const allowedOnline = (p) => (LOGIN_MODE === 'google' ? hasAccount(p) : LOGIN_MODE === 'guest');
+/** The account that owns this (verified) email: an email account, or a Google account with that address. */
+function findByEmail(email) {
+  const e = normEmail(email);
+  if (!e) return null;
+  const list = Object.values(db.players).filter((x) => x.email && x.emailVerified && normEmail(x.email) === e && hasAccount(x));
+  return list.find((x) => x.pwHash) || list.find((x) => x.googleSub) || list[0] || null;
+}
 
 function cleanName(raw) {
   const s = String(raw ?? '').replace(/[^\p{L}\p{N} _.-]/gu, '').trim().slice(0, 16);
@@ -170,9 +183,9 @@ setInterval(maintTick, 1000).unref();
 function publicProfile(p) {
   if (isGM(p)) {
     // the owner's account: every house and every permanent item, no spend counted
-    return { id: p.id, name: p.name, cash: p.cash, berlian: p.berlian, houses: HOUSES.map((h) => h.id), permanent: PREMIUM_ITEMS.map((i) => i.id), google: true, spent: 0, title: GM_TITLE.id, gm: true, ...extraProfile(p, true), owns: gmOwns() };
+    return { id: p.id, name: p.name, cash: p.cash, berlian: p.berlian, houses: HOUSES.map((h) => h.id), permanent: PREMIUM_ITEMS.map((i) => i.id), google: !!p.googleSub, account: true, via: p.googleSub ? 'google' : 'email', spent: 0, title: GM_TITLE.id, gm: true, ...extraProfile(p, true), owns: gmOwns() };
   }
-  return { id: p.id, name: p.name, cash: p.cash, berlian: p.berlian, houses: p.houses, permanent: p.permanent, google: !!p.googleSub, spent: p.spent || 0, title: titleId(p), gm: false, ...extraProfile(p, false) };
+  return { id: p.id, name: p.name, cash: p.cash, berlian: p.berlian, houses: p.houses, permanent: p.permanent, google: !!p.googleSub, account: hasAccount(p), via: p.googleSub ? 'google' : p.emailAccount ? 'email' : 'tamu', spent: p.spent || 0, title: titleId(p), gm: false, ...extraProfile(p, false) };
 }
 /** Does the account own this weapon (through a permanent shop item)? GM owns all. */
 function ownsWeapon(p, weapon) {
@@ -409,10 +422,14 @@ async function googleLogin(req, res, body) {
   if (!p) {
     // first Google login: optionally carry over this phone's old guest account (only once, only unlinked guests)
     const guest = body.linkGuest ? tokenPlayer(req) : null;
-    if (guest && !guest.googleSub) {
+    if (guest && !hasAccount(guest)) {
       p = guest;
       for (const h of p.sessions) byTokenHash.delete(h); // the old guest token stops working
       p.sessions = [];
+      linked = true;
+    } else if ((claims.email_verified === true || claims.email_verified === 'true') && findByEmail(claims.email) && !findByEmail(claims.email).googleSub) {
+      // this Google address already has a verified email account: same player, now also with Google
+      p = findByEmail(claims.email);
       linked = true;
     } else {
       const id = crypto.randomUUID();
@@ -433,12 +450,95 @@ async function googleLogin(req, res, body) {
   send(res, 200, { token, linked, profile: publicProfile(p) });
 }
 
+// ---------------------------------------------------------------- Email sign-up / login (OTP)
+/** Logged in: ban + maintenance checks, then a new session token. */
+function finishLogin(res, p, extra = {}) {
+  if (db.bans && db.bans[p.id]) { send(res, 403, { error: `Akun diblokir: ${db.bans[p.id].reason}`, ban: db.bans[p.id] }); return; }
+  if (blockedByMaintenance(p)) { persist(true); send(res, 503, maintBody()); return; }
+  p.lastLogin = new Date().toISOString();
+  const token = newSession(p);
+  persist(true);
+  send(res, 200, { token, ...extra, profile: publicProfile(p) });
+}
+
+async function emailRoute(req, res, route, body) {
+  const ip = ipOf(req);
+  const email = normEmail(body.email);
+  if (EMAIL.mode === 'off') { send(res, 503, { error: 'Daftar dengan Email belum aktif', email: 'off' }); return; }
+  if (!validEmail(email)) { send(res, 400, { error: 'Alamat email tidak valid' }); return; }
+  const reply = (r) => send(res, r.ok ? 200 : r.status, r.ok ? { ok: true, cooldown: r.cooldown, expiresIn: r.expiresIn, to: r.to } : { error: r.error, retryIn: r.retryIn });
+
+  if (route === 'POST /api/email/register') {
+    const perr = passwordError(body.password);
+    if (perr) { send(res, 400, { error: perr }); return; }
+    const owner = findByEmail(email);
+    if (owner && owner.pwHash) { send(res, 409, { error: 'Email ini sudah terdaftar. Pilih Masuk.', exists: true }); return; }
+    const pwHash = await hashPassword(body.password);
+    reply(await EMAIL.issue(email, 'register', { name: cleanName(body.name), pwHash }, ip));
+    return;
+  }
+  if (route === 'POST /api/email/reset') {
+    // same answer whether or not the address has an account (nobody can probe who plays)
+    const owner = findByEmail(email);
+    if (!owner) { send(res, 200, { ok: true, cooldown: 60, expiresIn: 600, to: email.replace(/^(.{2}).*@/, '$1***@') }); return; }
+    reply(await EMAIL.issue(email, 'reset', { name: owner.name }, ip));
+    return;
+  }
+  if (route === 'POST /api/email/resend') { reply(await EMAIL.resend(email, ip)); return; }
+  if (route === 'POST /api/email/verify') {
+    if (limited(`everify:${ip}`, 40, 600_000)) { send(res, 429, { error: 'Terlalu sering, coba lagi sebentar' }); return; }
+    if (EMAIL.purposeOf(email) === 'reset') {
+      const perr = passwordError(body.password);
+      if (perr) { send(res, 400, { error: `Password baru: ${perr}` }); return; }
+    }
+    const r = EMAIL.check(email, body.code);
+    if (!r.ok) { send(res, r.status, { error: r.error, left: r.left, dead: !!r.dead, expired: !!r.expired }); return; }
+    if (r.purpose === 'reset') {
+      const p = findByEmail(email);
+      if (!p) { send(res, 404, { error: 'Akun tidak ditemukan' }); return; }
+      p.pwHash = await hashPassword(body.password);
+      p.emailAccount = true;
+      for (const h of p.sessions) byTokenHash.delete(h); // new password logs out every other phone
+      p.sessions = [];
+      finishLogin(res, p, { reset: true });
+      return;
+    }
+    // register: a Google account with this address gets the password (same player, no duplicate)
+    let p = findByEmail(email);
+    let linked = false;
+    if (p) {
+      if (p.pwHash) { send(res, 409, { error: 'Email ini sudah terdaftar. Pilih Masuk.', exists: true }); return; }
+      linked = true;
+    } else {
+      const id = crypto.randomUUID();
+      p = { id, name: r.data.name, sessions: [], cash: 250, berlian: 0, houses: [], permanent: [], createdAt: new Date().toISOString() };
+      db.players[id] = p;
+    }
+    p.email = email;
+    p.emailVerified = true;
+    p.emailAccount = true;
+    p.pwHash = r.data.pwHash;
+    p.emailVerifiedAt = new Date().toISOString();
+    finishLogin(res, p, { linked, created: !linked });
+    return;
+  }
+  if (route === 'POST /api/login/email') {
+    if (limited(`elogin:${ip}`, 30, 600_000) || limited(`elogin:${email}`, 10, 600_000)) { send(res, 429, { error: 'Terlalu banyak percobaan, coba lagi 10 menit lagi' }); return; }
+    const p = findByEmail(email);
+    const good = p && p.pwHash && await verifyPassword(String(body.password ?? ''), p.pwHash);
+    if (!good) { send(res, 401, { error: 'Email atau password salah' }); return; }
+    finishLogin(res, p);
+    return;
+  }
+  send(res, 404, { error: 'not found' });
+}
+
 // ---------------------------------------------------------------- API routes
 async function api(req, res, url) {
   const route = `${req.method} ${url.pathname}`;
   if (req.method === 'OPTIONS') { send(res, 204, ''); return; }
   if (route === 'GET /api/health' || route === 'GET /healthz') {
-    send(res, 200, { ok: true, maintenance: maintenance(), online: LOGIN_MODE !== 'off', login: LOGIN_MODE, googleClientId: GOOGLE_CLIENT_ID || null, topup: SERVER_KEY ? (IS_PRODUCTION ? 'midtrans' : 'midtrans-sandbox') : DEMO_ALLOWED ? 'demo' : 'off', players: clients.size });
+    send(res, 200, { ok: true, maintenance: maintenance(), online: LOGIN_MODE !== 'off', login: LOGIN_MODE, email: EMAIL.mode !== 'off' && LOGIN_MODE !== 'off' ? 'on' : 'off', googleClientId: GOOGLE_CLIENT_ID || null, topup: SERVER_KEY ? (IS_PRODUCTION ? 'midtrans' : 'midtrans-sandbox') : DEMO_ALLOWED ? 'demo' : 'off', players: clients.size });
     return;
   }
   if (route === 'GET /api/catalog') { send(res, 200, { houses: HOUSES, premium: PREMIUM_ITEMS, packages: TOPUP_PACKAGES, titles: TITLES, costumes: COSTUMES, skins: WEAPON_SKINS, promo: FIRST_TOPUP_PROMO, regularBonus: REGULAR_TOPUP_BONUS.map((r) => ({ ...r, max: Number.isFinite(r.max) ? r.max : null })) }); return; }
@@ -461,15 +561,16 @@ async function api(req, res, url) {
   }
   if (LOGIN_MODE === 'off') { send(res, 503, { error: 'Login belum diaktifkan', login: 'off' }); return; }
   if (route === 'POST /api/login/google') { await googleLogin(req, res, body); return; }
+  if (route.startsWith('POST /api/email/') || route === 'POST /api/login/email') { await emailRoute(req, res, route, body); return; }
   if (route === 'GET /api/guest/info') {
     // lets a phone that played as a guest before Google login was switched on see what it could bring along
     const g = tokenPlayer(req);
-    if (!g || g.googleSub) { send(res, 404, { error: 'tidak ada akun tamu' }); return; }
+    if (!g || hasAccount(g)) { send(res, 404, { error: 'tidak ada akun tamu' }); return; }
     send(res, 200, { guest: { name: g.name, berlian: g.berlian, houses: g.houses.length, permanent: g.permanent.length } });
     return;
   }
   if (route === 'POST /api/guest') {
-    if (LOGIN_MODE !== 'guest') { send(res, 403, { error: 'Masuk dengan Google dulu', login: LOGIN_MODE }); return; }
+    if (LOGIN_MODE !== 'guest') { send(res, 403, { error: 'Masuk atau Daftar dulu (Google atau Email)', login: LOGIN_MODE }); return; }
     if (maintenance().active) { send(res, 503, maintBody()); return; }
     if (limited(`guest:${ipOf(req)}`, 20, 3600_000)) { send(res, 429, { error: 'terlalu banyak akun baru' }); return; }
     const id = crypto.randomUUID();
@@ -482,7 +583,7 @@ async function api(req, res, url) {
   }
   const p = tokenPlayer(req);
   if (!p) { send(res, 401, { error: 'login dulu' }); return; }
-  if (!allowedOnline(p)) { send(res, 401, { error: 'Masuk dengan Google dulu', guest: true }); return; }
+  if (!allowedOnline(p)) { send(res, 401, { error: 'Masuk atau Daftar dulu (Google atau Email)', guest: true }); return; }
   if (route === 'POST /api/maintenance') {
     // GM only: start (with a warning countdown) or end maintenance. env MAINTENANCE=1 can't be ended here.
     if (!isGM(p)) { send(res, 403, { error: 'khusus GM' }); return; }
@@ -726,7 +827,7 @@ let clockOffset = process.env.NODE_ENV !== 'production' && process.env.EVENT_NOW
 const eventNow = () => Date.now() + clockOffset;
 const roomMembers = (room) => [...(rooms.get(room) || [])].map((ws) => clients.get(ws)?.player).filter(Boolean);
 const events = createEvents({ db, persist, isGM, notifyPlayer, broadcast, publicProfile, nowFn: eventNow, onStat: (p, k) => social.stat(p, k) });
-const social = createSocial({ db, persist, isGM, notifyPlayer, broadcast, publicProfile, clients, rooms, nowFn: eventNow, omAllowed: (p) => isGM(p) || (LOGIN_MODE === 'google' ? !!p.googleSub : LOGIN_MODE === 'guest') });
+const social = createSocial({ db, persist, isGM, notifyPlayer, broadcast, publicProfile, clients, rooms, nowFn: eventNow, omAllowed: (p) => isGM(p) || allowedOnline(p) });
 social.setOwnsWeapon(ownsWeapon);
 setInterval(() => social.tick(), 5000).unref();
 /** Last position the server saw for an online player (for job / heist checks). */
