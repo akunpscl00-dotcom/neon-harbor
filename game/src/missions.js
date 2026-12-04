@@ -268,6 +268,7 @@ export class Missions {
     }
     if (!this.active) {
       const m = STORY[this.next];
+      if (g.jobs && g.jobs.active) return; // no story mission in the middle of a job
       if (m && this.startMarker && Math.hypot(m.start.x - p.x, m.start.z - p.z) < 3 && g.police.level === 0) this.begin(this.next);
       else if (m && this.startMarker && Math.hypot(m.start.x - p.x, m.start.z - p.z) < 3) g.hud.setPrompt('Lose the heat before starting a mission');
       return;

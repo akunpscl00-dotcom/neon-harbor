@@ -63,6 +63,7 @@ export class JobRunner {
   async start(id) {
     const g = this.game;
     if (this.active) { g.hud.feed('Selesaikan kerjaan yang sekarang dulu'); return; }
+    if (g.missions.active) { g.missions.abort(''); g.hud.feed('Misi cerita dijeda. Ambil lagi nanti di tanda kuning.'); }
     if (g.police.level > 0 && id !== 'heist') { g.hud.feed('Hilangkan bintang polisi dulu'); return; }
     const on = g.online;
     let job = null;

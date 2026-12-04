@@ -511,7 +511,7 @@ export class Online {
       g.hud.big('KAMU DIKALAHKAN', `oleh ${m.by}${m.lost ? `, ${m.lost.toLocaleString('id-ID')} Koin jatuh` : ''}`);
       if (g.player.body.alive) { g.player.body.health = 0; g.player.body.alive = false; g.onDeath(); }
     } else if (m.t === 'pvp') {
-      const why = { safe: 'Zona aman: tidak bisa menyerang di sini', newbie: 'Pemain baru masih dilindungi', gm: 'GM tidak bisa diserang', maint: 'Maintenance: PvP mati', house: 'Dia di dalam rumah' }[m.blocked] || `Serangan ditolak (${m.blocked})`;
+      const why = { safe: 'Zona aman: tidak bisa menyerang di sini', newbie: 'Pemain baru masih dilindungi', gm: 'GM tidak bisa diserang', maint: 'Maintenance: PvP mati', house: 'Dia di dalam rumah' }[m.blocked] || `Tidak bisa menyerang: ${m.blocked}`;
       if (Date.now() - (this.pvpNote || 0) > 3000) { this.pvpNote = Date.now(); g.hud.feed(why); }
     } else if (m.t === 'kicked') {
       this.wantOnline = false;
