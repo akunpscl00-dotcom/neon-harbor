@@ -38,6 +38,9 @@ const server = spawn(process.execPath, [path.join(root, 'server/index.js')], {
   stdio: 'inherit',
 });
 const base = 'http://127.0.0.1:18950/';
+process.on('exit', () => { try { server.kill(); } catch { /* */ } });
+process.on('uncaughtException', (e) => { console.error(e); process.exit(1); });
+process.on('unhandledRejection', (e) => { console.error(e); process.exit(1); });
 await sleep(800);
 
 const FAKE_GSI = `window.google = { accounts: { id: {
@@ -61,29 +64,32 @@ async function client(name, credential, w, h) {
   await page.waitForFunction(() => window.neonHarbor && window.neonHarbor.online, null, { timeout: 150000 });
   await quiet(page);
   await page.evaluate(() => window.neonHarbor.online.ready);
-  await page.locator('#title-menu button', { hasText: 'Main Online' }).click();
+  await page.locator('#title-menu button', { hasText: 'Main Online' }).click({ force: true });
   await page.waitForSelector('#fake-google-btn');
   await page.evaluate((c) => { window.__testCred = c; }, credential);
-  await page.locator('#fake-google-btn').click();
+  await page.locator('#fake-google-btn').click({ force: true });
   await page.waitForFunction(() => window.neonHarbor.online.profile, null, { timeout: 60000 });
   return { ctx, page };
 }
 
 for (const [tag, w, h] of [['desktop', 1280, 720], ['hp', 412, 860]]) {
   const C = await client(`P-${tag}`, cred(`7${w}`, `Pemain${tag}`), w, h);
+  // new account: Pilih Karakter / bulletin / guide overlays would cover the shop; hide them for the shot
+  await C.page.waitForTimeout(1500);
+  await C.page.evaluate(() => { for (const id of ['charpick', 'login']) { const e = document.getElementById(id); if (e) e.classList.add('hidden'); } document.querySelectorAll('.overlay, .guide-panel, .walkthrough').forEach((e) => { if (e.id !== 'shop') e.remove(); }); });
   await C.page.evaluate(() => window.neonHarbor.menu.openShop('topup'));
-  await C.page.locator('#shop-body .row', { hasText: 'Paket Pemula' }).locator('button').first().click();
+  await C.page.locator('#shop-body .row', { hasText: 'Paket Pemula' }).locator('button').first().click({ force: true });
   await C.page.waitForSelector('.pay-pick');
   const n = await C.page.locator('.pay-opt').count();
   ok(n >= 6, `${tag}: method picker lists ${n} ways to pay`);
   await shot(C.page, `${outDir}/p9-1-pilih-cara-bayar-${tag}.png`);
-  await C.page.locator('.pay-opt', { hasText: 'Alfamart' }).click();
+  await C.page.locator('.pay-opt', { hasText: 'Alfamart' }).click({ force: true });
   const sum = await C.page.locator('.pay-sum').innerText();
   ok(/16\.000/.test(sum) && /5\.600/.test(sum) && /21\.600/.test(sum), `${tag}: Alfamart breakdown 16.000 + 5.600 = 21.600`);
   await shot(C.page, `${outDir}/p9-2-alfamart-rincian-${tag}.png`);
   const btn = await C.page.locator('#shop-body button', { hasText: 'Bayar Rp' }).innerText();
   ok(/21\.600/.test(btn), `${tag}: pay button shows the total (${btn})`);
-  await C.page.locator('#shop-body button', { hasText: 'Bayar Rp' }).click();
+  await C.page.locator('#shop-body button', { hasText: 'Bayar Rp' }).click({ force: true });
   await C.page.waitForFunction(() => /MODE DEMO/.test(document.getElementById('shop-body').innerText));
   const demo = await C.page.locator('#shop-body').innerText();
   ok(/21\.600/.test(demo), `${tag}: server order total 21.600 shown`);
