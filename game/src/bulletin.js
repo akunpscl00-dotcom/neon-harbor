@@ -2,6 +2,21 @@
 // (and any time from the title screen). Add a new entry on top for every update.
 export const BULLETIN = [
   {
+    version: '1.4.0',
+    date: '2026-12-04',
+    title: 'Misi Online 50 Level & Wilayah Geng',
+    changes: [
+      'Misi Online: 50 misi berantai khusus Main Online (login Google). Kerjakan berurutan dari 1 sampai 50, makin tinggi makin susah. Progres disimpan di server, jadi aman walau ganti HP. Buka di tab Kerja & Misi ("Misi Online: Level X/50").',
+      'Isi misinya campur: kerjaan (pelayan, valet, taksi, ambulans, ojek) dengan waktu makin mepet dan pesanan makin banyak, Rampok Bank mulai level 10 (brankas makin lama, kabur makin jauh, polisi makin galak), lawan geng saingan NPC di taman (bisa kapan saja, tidak perlu nunggu jam Perang Geng), hajar preman, kabur dari polisi bintang sekian, dan misi kombo di level atas.',
+      'Hadiah misi = 2x Koin aktivitas yang sama tanpa misi, plus bonus di level 10, 20, 30, 40 dan 50. Gagal atau waktu habis? Ulangi kapan saja tanpa denda.',
+      'Peringkat baru: Misi Online (level tertinggi). GM tidak ikut dihitung.',
+      'Wilayah Geng: kalau level geng (= level Misi Online tertinggi di antara anggotanya) mencapai 20, geng dapat wilayah sendiri di peta: lingkaran warna geng, papan neon + bendera dengan tag geng, tampil juga di peta kecil.',
+      'Di dalam wilayah sendiri anggota geng aman dari serangan pemain lain dan dapat Koin pasif tiap menit. Anggota bisa langsung muncul di wilayahnya dari tab Teman & Geng.',
+      'Wilayah makin luas di level geng 30, 40 dan 50. Wilayah tidak pernah menimpa wilayah geng lain, tempat muncul, rumah sakit, bank, taman, pintu rumah atau tempat kerja.',
+      'Belum punya geng? Bikin atau gabung dulu di tab Teman & Geng supaya level misimu membuka wilayah.',
+    ],
+  },
+  {
     version: '1.3.0',
     date: '2026-12-04',
     title: 'Update Kerja, PvP, Geng, Garasi & Peringkat',

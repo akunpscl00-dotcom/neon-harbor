@@ -8,7 +8,7 @@
 //   Geng wilayah: a geng whose level (= highest Misi Online level among its current members) reaches 20
 //   gets its own area on the map; it grows at 30 / 40 / 50.
 import { JOBS, HEIST, KILL_REWARDS, SPOTS, SAFE_ZONES } from './jobs.js';
-import { CITY, blockCenter, PARKS } from './config.js';
+import { CITY, blockCenter, roadCenter, PARKS } from './config.js';
 
 export const OM_COUNT = 50;
 export const OM_MULT = 2; // reward = base x 2
@@ -126,12 +126,9 @@ export const AREA_FORBIDDEN = [
   ...PARKS.map(([bx, bz]) => ({ x: blockCenter(bx), z: blockCenter(bz), r: 24 })),
   ...SAFE_ZONES.map((s) => ({ x: s.x, z: s.z, r: s.r })),
 ];
-/** Candidate plots: every non-park block centre. */
+/** Candidate plots: road crossings (walkable, visible down 4 streets), not the outer ring road. */
 export const AREA_PLOTS = [];
-for (let bx = 0; bx < CITY.blocks; bx += 1) for (let bz = 0; bz < CITY.blocks; bz += 1) {
-  if (PARKS.some(([px, pz]) => px === bx && pz === bz)) continue;
-  AREA_PLOTS.push({ x: blockCenter(bx), z: blockCenter(bz) });
-}
+for (let i = 1; i < CITY.blocks; i += 1) for (let j = 1; j < CITY.blocks; j += 1) AREA_PLOTS.push({ x: roadCenter(i), z: roadCenter(j) });
 /** Can an area of radius r sit at (x,z) next to the other areas? */
 export function areaFits(x, z, r, others = []) {
   for (const f of AREA_FORBIDDEN) if (Math.hypot(f.x - x, f.z - z) < f.r + r + GANG_AREA.margin) return false;

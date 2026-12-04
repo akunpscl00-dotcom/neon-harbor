@@ -100,6 +100,7 @@ function collectBlips(game, time) {
   if (game.player.vehicle === null) for (const v of vehicles) if (v.mission && !v.wrecked && v !== m.target) list.push([v.x, v.z, '#3fd6c6', 5, 'square', '', true]);
   if (game.eventWorld) list.push(...game.eventWorld.blips());
   if (game.jobs) list.push(...game.jobs.blips());
+  if (game.omRun) list.push(...game.omRun.blips());
   if (game.ownCar && !game.ownCar.wrecked && game.player.vehicle !== game.ownCar) list.push([game.ownCar.x, game.ownCar.z, '#7cff6b', 5, 'square', '', true]);
   return list;
 }
@@ -149,6 +150,23 @@ export function drawMinimap(canvas, game, _cameraYaw, time) {
   const cos = Math.cos(angle);
   const sin = Math.sin(angle);
   const radius = w / 2 - 10;
+  // geng areas (v1.4.0): filled circles in the geng colour, tag in the middle
+  if (game.omRun) {
+    c.save();
+    c.beginPath(); c.arc(w / 2, w / 2, w / 2, 0, Math.PI * 2); c.clip();
+    for (const [x, z, r, color, tag, mine] of game.omRun.zones()) {
+      const dx = (x - p.x) * pxPerUnit; const dz = (z - p.z) * pxPerUnit;
+      const sx = dx * cos - dz * sin; const sy = dx * sin + dz * cos;
+      const rr = r * pxPerUnit;
+      if (Math.hypot(sx, sy) - rr > w) continue;
+      c.globalAlpha = mine ? 0.35 : 0.22; c.fillStyle = color;
+      c.beginPath(); c.arc(w / 2 + sx, w / 2 + sy, rr, 0, Math.PI * 2); c.fill();
+      c.globalAlpha = 0.9; c.strokeStyle = color; c.lineWidth = mine ? 3 : 2; c.stroke();
+      c.globalAlpha = 1; c.fillStyle = '#fff'; c.font = 'bold 11px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText(tag, w / 2 + sx, w / 2 + sy);
+    }
+    c.restore();
+  }
   for (const [x, z, color, size, shape, label, clamp] of collectBlips(game, time)) {
     const dx = (x - p.x) * pxPerUnit;
     const dz = (z - p.z) * pxPerUnit;
@@ -215,6 +233,15 @@ export function drawFullMap(canvas, game, time) {
   c.fillStyle = '#ffffffdd';
   const labels = [['Old Port', blockCenter(0) + 40, blockCenter(4)], ['Sundial Heights', blockCenter(4), blockCenter(3)], ['Coral Flats', blockCenter(4), blockCenter(7) + 10], ['Palmera Gardens', blockCenter(7) + 40, blockCenter(3)], ['Brightwater', blockCenter(4), blockCenter(0)], ['Halcyon Beach', 0, CITY.half + 24]];
   for (const [text, x, z] of labels) c.fillText(text, toMap(x) * k, toMap(z) * k);
+  // geng areas (v1.4.0)
+  if (game.omRun) for (const [x, z, r, color, tag, mine] of game.omRun.zones()) {
+    const cx = toMap(x) * k; const cz = toMap(z) * k; const rr = r * S * k;
+    c.save();
+    c.globalAlpha = mine ? 0.4 : 0.28; c.fillStyle = color; c.beginPath(); c.arc(cx, cz, rr, 0, Math.PI * 2); c.fill();
+    c.globalAlpha = 1; c.strokeStyle = color; c.lineWidth = mine ? 3 : 2; c.stroke();
+    c.fillStyle = '#fff'; c.font = 'bold 13px sans-serif'; c.fillText(`[${tag}]`, cx, cz + 4);
+    c.restore();
+  }
   for (const [x, z, color, size, shape, label] of collectBlips(game, time)) blip(c, toMap(x) * k, toMap(z) * k, color, size + 1, shape, label);
   // big map stays north-up; players are arrows pointing where they face
   for (const [x, z, color, size, h] of collectPlayers(game)) arrow(c, toMap(x) * k, toMap(z) * k, headingRot(h), color, size + 1);

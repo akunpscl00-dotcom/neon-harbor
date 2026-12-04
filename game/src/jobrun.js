@@ -87,6 +87,18 @@ export class JobRunner {
     this[`begin_${id}`]();
   }
 
+  /** Misi Online: the server already started this job with the mission's timer / stops / vault time. */
+  startOnline(job, m) {
+    const g = this.game;
+    const id = m.kind === 'heist' ? 'heist' : m.job;
+    const base = id === 'heist' ? HEIST : JOBS[id];
+    const def = id === 'heist' ? { ...base, ...(job.heist || {}), name: `Misi ${m.level}` } : { ...base, ...(job.def || {}), name: `Misi ${m.level}` };
+    this.waypoint = null;
+    this.active = { id, def, job, t: 0, steps: 0, damage: 0, phase: 'go', marker: null, target: null, om: m.level };
+    this[`begin_${id}`]();
+    void g;
+  }
+
   spawnFor(model, at, heading = 0) {
     const g = this.game;
     const color = (VEHICLES[model].colors || ['#fff'])[0];
@@ -144,7 +156,7 @@ export class JobRunner {
     a.crack = 0;
     a.phase = 'vault';
     this.setTarget({ x: SPOTS.bank.x, z: SPOTS.bank.z }, '#ff2d55', 3);
-    this.say(`Masuk ke brankas Bank Pelabuhan dan tahan ${HEIST.crackSec} detik`);
+    this.say(`Masuk ke brankas Bank Pelabuhan dan tahan ${a.def.crackSec} detik`);
   }
 
   say(text) { const a = this.active; this.game.hud.setObjective(a.def.name, text); }
@@ -220,20 +232,20 @@ export class JobRunner {
     if (a.phase === 'vault') {
       if (!p.vehicle && dist(p, SPOTS.bank) < 3.2) {
         a.crack += dt;
-        g.hud.setPrompt(`Membobol brankas... ${Math.min(100, Math.round((a.crack / HEIST.crackSec) * 100))}%`);
-        if (a.crack >= HEIST.crackSec) {
+        g.hud.setPrompt(`Membobol brankas... ${Math.min(100, Math.round((a.crack / a.def.crackSec) * 100))}%`);
+        if (a.crack >= a.def.crackSec) {
           a.phase = 'escape';
-          g.police.setLevel(Math.max(g.police.level, HEIST.heat));
+          g.police.setLevel(Math.max(g.police.level, a.def.heat));
           play('heat');
           this.setTarget(null);
-          g.hud.big('BRANKAS JEBOL!', `Kabur sejauh ${HEIST.escapeMeters} m. Polisi bintang ${HEIST.heat}!`);
+          g.hud.big('BRANKAS JEBOL!', `Kabur sejauh ${a.def.escapeMeters} m. Polisi bintang ${a.def.heat}!`);
         }
       }
       return;
     }
     const d = dist(p, SPOTS.bank);
-    this.say(`Kabur dari bank: ${Math.round(d)}/${HEIST.escapeMeters} m`);
-    if (d >= HEIST.escapeMeters) this.finish();
+    this.say(`Kabur dari bank: ${Math.round(d)}/${a.def.escapeMeters} m`);
+    if (d >= a.def.escapeMeters) this.finish();
   }
 
   async finish() {
@@ -244,11 +256,12 @@ export class JobRunner {
     if (on.connected && a.job.token !== 'offline') {
       try {
         const r = await on.request('POST', '/api/job/finish', { token: a.job.token, steps, damage, cash: Math.floor(g.money) });
+        if (r.done && g.omRun) { g.omRun.done(r); return; }
         const got = r.grant ? r.grant.cash : 0;
         if (got) g.addMoney(got);
         g.hud.big(`${a.def.name.toUpperCase()} SELESAI`, `+${got.toLocaleString('id-ID')} Koin`);
         on.syncCash();
-      } catch (e) { g.hud.big('KERJAAN DITOLAK', e.message); play('fail'); }
+      } catch (e) { g.hud.big(a.om ? 'MISI DITOLAK' : 'KERJAAN DITOLAK', e.message); play('fail'); if (a.om && g.omRun) g.omRun.jobFailed(); }
       return;
     }
     let got;
@@ -260,6 +273,7 @@ export class JobRunner {
   fail(why) {
     const g = this.game; const a = this.active;
     this.clear();
+    if (a.om && g.omRun) { g.omRun.jobFailed(); g.hud.big('MISI GAGAL', `${why}. Coba lagi kapan saja, tanpa denda.`); play('fail'); return; }
     if (g.online.connected && a.job.token !== 'offline') g.online.request('POST', '/api/job/cancel', {}).catch(() => {});
     g.hud.big('KERJAAN GAGAL', why);
     play('fail');

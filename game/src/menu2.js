@@ -4,6 +4,7 @@ import { JOBS, HEIST, LEADERBOARD_REWARDS, GANG_WAR, GANG } from './jobs.js';
 import { GARAGE_MODS, PREMIUM_ITEMS, modCurrency } from './catalog.js';
 import { findCostume } from './costumes.js';
 import { play } from './audio.js';
+import { ONLINE_MISSIONS, OM_COUNT, OM_MULT, OM_MILESTONE, omFixedBase, GANG_AREA, gangTier } from './onlinemissions.js';
 
 const esc = (s) => String(s ?? '').replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c]);
 const koin = (n) => `&#9679; ${Number(n).toLocaleString('id-ID')} Koin`;
@@ -12,13 +13,14 @@ const CAT = { paint: 'Cat', rims: 'Velg', neon: 'Neon Kolong', engine: 'Mesin' }
 export const REPORT_REASONS = [['kasar', 'Chat kasar / menghina'], ['spam', 'Spam chat'], ['curang', 'Curang / cheat'], ['nama', 'Nama tidak pantas'], ['lain', 'Lainnya']];
 
 export const PHASE2_TABS = [['kerja', 'Kerja & Misi'], ['peringkat', 'Peringkat'], ['garasi', 'Garasi'], ['teman', 'Teman & Geng']];
-export const PHASE2_TITLES = { kerja: 'Kerja, Rampok & Misi Harian', peringkat: 'Peringkat Mingguan', garasi: 'Garasi & Modif Mobil', teman: 'Teman & Geng' };
+export const PHASE2_TITLES = { kerja: 'Kerja, Misi Online, Rampok & Misi Harian', peringkat: 'Peringkat Mingguan', garasi: 'Garasi & Modif Mobil', teman: 'Teman & Geng' };
 
 export const menuPhase2 = {
   /** Load whatever the open tab needs, then redraw. */
   loadPhase2(tab) {
     const on = this.game.online;
     if (!on.loggedIn) return;
+    if (tab === 'kerja' || tab === 'teman') on.loadOM().then(() => this.refreshOpenPanels()).catch(() => {});
     const job = tab === 'kerja' ? on.daily() : tab === 'peringkat' ? on.boards() : tab === 'teman' ? on.loadSocial() : null;
     if (job) job.then(() => this.refreshOpenPanels()).catch(() => {});
   },
@@ -28,6 +30,7 @@ export const menuPhase2 = {
     const g = this.game;
     const on = g.online;
     const busy = g.jobs.active;
+    this.shopOM(body);
     this.head(body, 'Kerjaan halal (Koin)');
     if (busy) this.row(body, `Sedang kerja: ${busy.def.name}`, 'Selesaikan dulu, atau batalkan', [['Batalkan', false, () => { g.jobs.fail('Dibatalkan'); this.renderShop(); }]]);
     for (const [id, j] of Object.entries(JOBS)) {
@@ -48,6 +51,49 @@ export const menuPhase2 = {
         b.disabled = true;
         try { await on.claimDaily(m.id); play('cash'); this.say(`${m.text}: +${m.cash.toLocaleString('id-ID')} Koin`); } catch (e) { this.say(e.message); }
       }]]);
+    }
+  },
+
+
+  // ------------------------------------------------------------ Misi Online (v1.4.0)
+  shopOM(body) {
+    const g = this.game; const on = g.online;
+    const st = on.omState;
+    const lvl = st ? st.level : 0;
+    this.head(body, `Misi Online: Level ${lvl}/${OM_COUNT}`);
+    if (!on.connected || !on.loggedIn) { this.row(body, '50 misi berantai, khusus Main Online', 'Login Google + Main Online dulu. Progres disimpan di server per akun. Hadiah 2x Koin kerjaan biasa.', []); return; }
+    if (!st) { this.row(body, 'Memuat Misi Online...', '', []); return; }
+    if (!st.allowed) { this.row(body, 'Khusus pemain yang login Google', 'Akun tamu tidak bisa ikut Misi Online.', []); return; }
+    const p = document.createElement('p');
+    p.className = 'note';
+    p.innerHTML = `Selesaikan berurutan 1&rarr;50, makin tinggi makin susah. Hadiah = ${OM_MULT}x Koin aktivitas yang sama tanpa misi, plus bonus di level ${Object.keys(OM_MILESTONE).join('/')}. Gagal? Ulangi kapan saja, tanpa denda.`;
+    body.appendChild(p);
+    const running = g.omRun.active;
+    if (running) this.row(body, `Sedang jalan: Misi ${running.m.level} ${esc(running.m.name)}`, esc(running.m.brief), [['Batalkan', false, () => { if (running.viaJob) g.jobs.fail('Dibatalkan'); else g.omRun.fail('Dibatalkan'); this.renderShop(); }]]);
+    const rewardText = (m) => {
+      const fixed = omFixedBase(m);
+      const bonus = OM_MILESTONE[m.level] ? ` + bonus ${Number(OM_MILESTONE[m.level]).toLocaleString('id-ID')}` : '';
+      if (m.kind === 'job') return `2x bayaran ${esc(m.job)}${bonus}`;
+      if (m.kind === 'heist') return `2x hasil rampok bank${bonus}`;
+      return `${koin(Math.round((fixed * OM_MULT) / 10) * 10)}${bonus}`;
+    };
+    const kindName = { job: 'Kerjaan', heist: 'Rampok Bank', geng: 'Geng Saingan', thugs: 'Preman', escape: 'Kabur Polisi', combo: 'Kombo' };
+    const show = ONLINE_MISSIONS.filter((m) => m.level >= lvl - 1 && m.level <= lvl + 5);
+    if (lvl > 2) this.row(body, `&#10003; Misi 1&ndash;${lvl - 2} selesai`, '', []);
+    for (const m of show) {
+      const done = m.level <= lvl; const next = m.level === lvl + 1;
+      const tag = done ? '&#10003; ' : next ? '&#9654; ' : '&#128274; ';
+      this.row(body, `${tag}Misi ${m.level}: ${esc(m.name)}`, `${kindName[m.kind]} · ${esc(m.brief)} · batas ${Math.ceil(m.limitSec / 60)} menit · ${rewardText(m)}`,
+        [[done ? 'Selesai' : next ? 'Mulai' : 'Terkunci', !(next || on.gm) || !!running || !!g.jobs.active, () => { this.closeShop(); g.omRun.start(m.level); }]]);
+    }
+    if (lvl >= OM_COUNT) this.row(body, 'SEMUA 50 MISI TAMAT!', 'Kamu legenda Port Halcyon.', []);
+    // geng territory
+    const gang = st.gang;
+    if (!gang) this.row(body, 'Wilayah geng', `Gabung atau bikin geng: di level geng ${GANG_AREA.unlock} gengmu dapat wilayah sendiri di peta (zona aman + Koin pasif).`, [['Ke Teman & Geng', false, () => this.openShop('teman')]]);
+    else {
+      const t = gangTier(gang.level);
+      const nextT = GANG_AREA.tiers.find((x) => x.min > gang.level);
+      this.row(body, `Wilayah geng [${esc(gang.tag)}] · level geng ${gang.level}`, gang.area ? `Ukuran ${esc(gang.area.tier)} (radius ${gang.area.r} m)${nextT ? ` · meluas di level ${nextT.min}` : ' · ukuran maksimal'}` : t ? 'Menunggu tempat kosong di peta' : `Terbuka di level geng ${GANG_AREA.unlock} (level geng = level Misi Online tertinggi anggotanya)`, gang.area ? [['Muncul di sana', false, () => { this.closeShop(); g.omRun.spawnAtArea(); }]] : []);
     }
   },
 
@@ -170,6 +216,8 @@ export const menuPhase2 = {
         ]);
       }
       this.row(body, 'Chat geng', 'Ketik /g di depan pesan, misalnya: /g ayo rebut taman', [['Keluar geng', false, () => op('gang/leave', {}, 'Kamu keluar dari geng')]]);
+      const og = on.omState && on.omState.gang;
+      if (og) this.row(body, `Wilayah geng · level geng ${og.level}`, og.area ? `[${esc(og.tag)}] ukuran ${esc(og.area.tier)} · zona aman buat anggota · ${GANG_AREA.koinPerHour} Koin/jam selama di dalam` : `Terbuka di level geng ${GANG_AREA.unlock} (lewat Misi Online di tab Kerja & Misi)`, og.area ? [['Muncul di wilayah geng', false, () => { this.closeShop(); g.omRun.spawnAtArea(); }]] : []);
     } else {
       this.head(body, `Bikin geng (${koin(s.gangCost)})`);
       const mk = document.createElement('div');
@@ -235,6 +283,13 @@ export const menuPhase2 = {
       this.row(body, `${esc(r.fromName || r.from)} &rarr; ${esc(r.targetName || r.target)} · ${esc(r.reason)}`, `${esc(r.note || '')} ${r.chat && r.chat.length ? `· chat: "${esc(r.chat.slice(-2).map((x) => x.text || x).join(' / '))}"` : ''} · ${esc((r.at || '').slice(0, 16).replace('T', ' '))} · ${r.status || 'baru'}`, r.status === 'selesai' ? [] : [['Selesai', false, () => cmd('resolve', { report: r.id })]]);
     }
     if (!(d.reports || []).length) this.row(body, 'Belum ada laporan', '', []);
+    this.head(body, 'Wilayah geng (GM)');
+    if (!on.gmAreas) { on.modCmd('areas'); this.row(body, 'Memuat wilayah...', '', []); } else {
+      for (const x of on.gmAreas) this.row(body, `[${esc(x.tag)}] ${esc(x.name)} · level ${x.level}`, x.area ? `ukuran ${esc(x.area.tier)} · r ${x.area.r} m · (${Math.round(x.area.x)}, ${Math.round(x.area.z)})` : x.off ? 'DICABUT GM' : 'belum punya wilayah', [
+        x.off ? ['Pulihkan', false, () => { on.modCmd('areaRestore', { gang: x.gang }); setTimeout(() => on.modCmd('areas'), 300); }] : ['Cabut wilayah', !x.area, () => { on.modCmd('areaRemove', { gang: x.gang }); setTimeout(() => on.modCmd('areas'), 300); }],
+      ]);
+      if (!on.gmAreas.length) this.row(body, 'Belum ada geng', '', []);
+    }
     this.head(body, 'Catatan curang (anti-cheat)');
     for (const c of (d.cheats || []).slice(0, 10)) this.row(body, `${esc(c.name || c.id)} · ${esc(c.kind)}`, `${esc(c.detail)} · ${esc((c.at || '').slice(0, 16).replace('T', ' '))}`, []);
     if (!(d.cheats || []).length) this.row(body, 'Bersih, belum ada yang curang', '', []);

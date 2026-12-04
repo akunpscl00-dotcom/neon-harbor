@@ -26,6 +26,7 @@ import { Online } from './net.js';
 import { findPremium } from './catalog.js';
 import { findCostume } from './costumes.js';
 import { JobRunner } from './jobrun.js';
+import { OnlineMissionRunner } from './omrun.js';
 
 const freshStats = () => ({ missions: 0, carsStolen: 0, carsSold: 0, distance: 0, kills: 0, maxHeat: 0, deaths: 0, busts: 0, playTime: 0 });
 
@@ -54,6 +55,7 @@ class Game {
     this.places = new Places(this);
     this.missions = new Missions(this);
     this.jobs = new JobRunner(this);
+    this.omRun = new OnlineMissionRunner(this);
     this.hud = new Hud(this);
     this.menu = new Menu(this);
     this.online = new Online(this);
@@ -409,6 +411,7 @@ class Game {
     this.places.update(dt, this.time);
     this.missions.update(dt);
     this.jobs.update(dt);
+    this.omRun.update(dt);
     if (this.mode === 'play') this.hud.district(districtAt(p.x, p.z));
     this.rig.update(dt, p, this.effects.shake);
     this.hud.update(dt, this.rig.yaw, this.time);

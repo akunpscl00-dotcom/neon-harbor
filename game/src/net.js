@@ -453,6 +453,8 @@ export class Online {
       this.setProfile(m.profile);
       g.hud.online(this);
       g.hud.feed(`Online di room ${m.room}`);
+      this.areas = m.areas || [];
+      this.loadOM().catch(() => {});
       if (m.near && g.mode === 'play') { g.placePlayer(m.near.x + 4, m.near.z + 4, 0); g.hud.feed('Kamu masuk ke room temanmu'); }
       this.loadSocial().catch(() => {});
     } else if (m.t === 'snap') {
@@ -521,6 +523,13 @@ export class Online {
     } else if (m.t === 'social') {
       g.hud.feed(m.note);
       this.loadSocial().then(() => g.menu.refreshOpenPanels()).catch(() => {});
+    } else if (m.t === 'om') {
+      if (g.omRun) g.omRun.onServer(m.run);
+    } else if (m.t === 'areas') {
+      this.areas = m.areas || [];
+      if (this.omState) this.loadOM().then(() => g.menu.refreshOpenPanels()).catch(() => {});
+    } else if (m.t === 'gmres' && m.areasList) {
+      this.gmAreas = m.areasList; g.menu.refreshOpenPanels();
     } else if (m.t === 'gmres' && m.reports) {
       this.modData = m; g.menu.refreshOpenPanels();
     } else if (m.t === 'gmres') {
@@ -594,6 +603,7 @@ export class Online {
     return j;
   }
   joinRoomOf(friendId) { this.joinFriend = friendId; this.wantOnline = true; if (this.ws) this.ws.close(); else this.connect(); }
+  async loadOM() { const j = await this.request('GET', '/api/om'); this.omState = j.om; this.areas = j.areas || []; return j.om; }
   async daily() { const j = await this.request('GET', '/api/daily'); this.dailyState = j.daily; return j.daily; }
   async claimDaily(id) { const j = await this.request('POST', '/api/daily/claim', { id, cash: Math.floor(this.game.money) }); this.dailyState = j.daily; if (j.grant && j.grant.cash) this.game.addMoney(j.grant.cash); return j; }
   async boards() { const j = await this.request('GET', '/api/leaderboard'); this.boardState = j; return j; }

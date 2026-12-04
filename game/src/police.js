@@ -78,10 +78,11 @@ export class Police {
   setLevel(level) {
     const next = Math.max(0, Math.min(HEAT.max, level));
     if (next > this.level) {
+      this.peak = Math.max(this.peak || 0, next); // highest stars of this chase (Misi Online)
       play('heat');
       this.game.stats.maxHeat = Math.max(this.game.stats.maxHeat, next);
     }
-    if (next === 0 && this.level > 0) { this.standDown(); if (this.game.online) this.game.online.wsSend({ t: 'escape' }); }
+    if (next === 0 && this.level > 0) { this.standDown(); if (this.game.online) this.game.online.wsSend({ t: 'escape', stars: this.peak || this.level }); this.peak = 0; }
     this.level = next;
     this.unseen = 0;
   }

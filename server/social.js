@@ -861,6 +861,9 @@ export function createSocial({ db, persist, isGM, notifyPlayer, broadcast, publi
     areaTick(dt);
   }
 
+  // geng areas follow the config (radius tiers) and the members' levels, also after a restart
+  for (const g of Object.values(db.gangs)) updateArea(g);
+
   return {
     filterChat, chat, report, moderate, banned, muted, flag, reportCash, pay, stat, checkMove,
     onHit, onNpcKill, onEscape, killReward, noDamageReason, isNewbie,
