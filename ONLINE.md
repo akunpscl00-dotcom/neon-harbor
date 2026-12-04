@@ -79,11 +79,33 @@ Mode Demo server), so a player can't fake it. Edit names/thresholds/colours in `
 
 | Gelar | Total top up | Warna |
 | --- | --- | --- |
-| Novice | Rp100.000+ | kuning |
-| Elite | Rp250.000+ | hijau |
-| Pro | Rp500.000+ | biru |
-| Master | Rp750.000+ | ungu |
-| Legend | Rp1.000.000+ | merah, glow + mahkota |
+| Elite | Rp100.000+ | kuning |
+| Pro | Rp250.000+ | hijau |
+| Master | Rp500.000+ | biru |
+| Legend | Rp750.000+ | ungu, cahaya lembut (tanpa kilau/mahkota) |
+| Mythic | Rp1.000.000+ | merah, glow + kilau berjalan + mahkota |
 
 Shown above name tags (others and yourself), in chat, on the title screen account line and in
 Toko > Top Up (progress + table). Reaching a new tier shows "Gelar baru: X!" and tells the room.
+
+## GM (akun pembuat game)
+
+The owner's account gets the title **GM** (dark red `#8b0000` plate, bright red edge, gold stars),
+which outranks Mythic and replaces any spender title. The GM's game gets unlimited health (no damage,
+can't pass out or be arrested), every weapon with unlimited ammo, full armour, every house and every
+permanent item; one-off shop items are free for the GM. GM top ups are never counted towards spender titles.
+
+Safety: GM is decided **only by the server** from the Google-verified account:
+- `GM_EMAILS` = comma-separated Google emails (compared case-insensitively, the email must be
+  Google-verified), and/or `GM_SUBS` = comma-separated Google account IDs.
+- Neither set = nobody is GM. Guest accounts (`ALLOW_GUEST`) can never be GM, and GM needs
+  `GOOGLE_CLIENT_ID` (Google login) to be on.
+- The game can't claim GM: the server sends `gm:true` in the profile and room data, and the game
+  only turns on god mode / weapons when the server says so. Never put the email in the repo.
+
+### Langkah buat Bos
+1. Pastikan login Google sudah aktif (`GOOGLE_CLIENT_ID` sudah diisi, lihat langkah 1 di atas).
+2. Di dashboard hosting (Railway: service neon-harbor → **Variables**), tambah variabel
+   `GM_EMAILS` = email Google yang kamu pakai buat main. Simpan, tunggu deploy ulang selesai.
+3. Buka game, **Main Online → Masuk dengan Google** pakai email itu. Gelar **GM** merah gelap muncul
+   di atas namamu, darah tak habis, semua senjata dan peluru tak terbatas.

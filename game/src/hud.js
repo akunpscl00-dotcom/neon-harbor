@@ -57,12 +57,13 @@ export class Hud {
     $('ui-chat').classList.toggle('hidden', !online.connected);
   }
 
-  chat(from, text, mine = false, title = null) {
+  chat(from, text, mine = false, title = null, gm = false) {
     const el = document.createElement('div');
     const badge = titleBadge(title);
     if (from) {
       el.className = mine ? 'me' : '';
       const b = document.createElement('b');
+      if (gm) b.className = 'gm-name';
       b.textContent = `${from}: `;
       if (badge) el.append(badge);
       el.append(b, document.createTextNode(text));
@@ -201,7 +202,8 @@ export class Hud {
     wanted.classList.toggle('flash', heat > 0 && !g.police.seen);
     const w = WEAPONS[p.weapon];
     $('hud-weapon-name').textContent = w.name;
-    $('hud-ammo').textContent = w.melee ? '' : p.reload > 0 ? 'reloading' : `${p.mag} / ${Math.max(0, p.ammo[p.weapon] - p.mag)}`;
+    const left = p.ammo[p.weapon] - p.mag;
+    $('hud-ammo').textContent = w.melee ? '' : p.reload > 0 ? 'reloading' : `${p.mag} / ${Number.isFinite(left) ? Math.max(0, left) : '∞'}`;
     $('hud-health').style.width = `${Math.max(0, p.health)}%`;
     $('hud-armor').style.width = `${Math.max(0, p.armor)}%`;
     if (p.vehicle) {

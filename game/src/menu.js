@@ -535,10 +535,12 @@ export class Menu {
     const now = titleBadge(on.title);
     head.append(now || Object.assign(document.createElement('i'), { textContent: 'belum ada' }));
     box.append(head);
-    const next = nextTitle(spent);
+    const next = on.gm ? null : nextTitle(spent);
     const prog = document.createElement('div');
     prog.className = 'gelar-prog';
-    if (next) {
+    if (on.gm) {
+      prog.innerHTML = '<small>Akun pembuat game (GM): di atas semua gelar. Darah tak habis, semua senjata, peluru tak terbatas, semua rumah.</small>';
+    } else if (next) {
       const prev = findTitle(on.title);
       const from = prev ? prev.min : 0;
       const pct = Math.max(0, Math.min(100, ((spent - from) / (next.min - from)) * 100));

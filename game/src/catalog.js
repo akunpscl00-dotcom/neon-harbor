@@ -38,11 +38,11 @@ export const rupiah = (n) => `Rp${Math.round(n).toLocaleString('id-ID')}`;
  * decides who holds which title, the game only draws it.
  */
 export const TITLES = [
-  { id: 'novice', name: 'Novice', min: 100000, color: '#ffd23f', label: 'kuning' },
-  { id: 'elite', name: 'Elite', min: 250000, color: '#3fe07a', label: 'hijau' },
-  { id: 'pro', name: 'Pro', min: 500000, color: '#4aa8ff', label: 'biru' },
-  { id: 'master', name: 'Master', min: 750000, color: '#b066ff', label: 'ungu' },
-  { id: 'legend', name: 'Legend', min: 1000000, color: '#ff3b3b', label: 'merah', crown: true },
+  { id: 'elite', name: 'Elite', min: 100000, color: '#ffd23f', label: 'kuning' },
+  { id: 'pro', name: 'Pro', min: 250000, color: '#3fe07a', label: 'hijau' },
+  { id: 'master', name: 'Master', min: 500000, color: '#4aa8ff', label: 'biru' },
+  { id: 'legend', name: 'Legend', min: 750000, color: '#b066ff', label: 'ungu', aura: true },
+  { id: 'mythic', name: 'Mythic', min: 1000000, color: '#ff3b3b', label: 'merah', crown: true },
 ];
 /** Title for a lifetime top-up total in Rupiah, or null below the first tier. */
 export const titleFor = (spent) => {
@@ -50,7 +50,9 @@ export const titleFor = (spent) => {
   for (const x of TITLES) if (spent >= x.min) t = x;
   return t;
 };
-export const findTitle = (id) => TITLES.find((t) => t.id === id) || null;
+/** GM: the game's creator. Not for sale, outranks Mythic; the server gives it only to the owner's account. */
+export const GM_TITLE = { id: 'gm', name: 'GM', color: '#8b0000', edge: '#ff4d4d', label: 'merah gelap', gm: true };
+export const findTitle = (id) => (id === GM_TITLE.id ? GM_TITLE : TITLES.find((t) => t.id === id) || null);
 export const titleRank = (id) => TITLES.findIndex((t) => t.id === id); // -1 = none
 /** Next title above this total, or null at the top. */
 export const nextTitle = (spent) => TITLES.find((t) => spent < t.min) || null;

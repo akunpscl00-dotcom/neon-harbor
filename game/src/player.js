@@ -55,8 +55,12 @@ export class Player {
     this.selectWeapon(list[(index + step + list.length) % list.length]);
   }
 
+  /** GM (the game's owner, confirmed by the online server): can't be hurt. */
+  get gm() { return !!(this.game.online && this.game.online.gm); }
+
   takeDamage(amount) {
     if (!this.body.alive || this.game.mode !== 'play') return;
+    if (this.gm) { this.body.health = PLAYER.maxHealth; return; }
     if (this.armor > 0) {
       const soak = Math.min(this.armor, amount * 0.65);
       this.armor -= soak;
@@ -233,8 +237,7 @@ export class Player {
       if (this.ammo[this.weapon] > 0) this.reload = 1.2; else play('empty');
       return;
     }
-    this.mag -= 1;
-    this.ammo[this.weapon] -= 1;
+    if (!this.gm) { this.mag -= 1; this.ammo[this.weapon] -= 1; } // GM: unlimited ammo, no reloads
     cam.camera.getWorldPosition(eye);
     cam.camera.getWorldDirection(dir);
     // start the ray at the player so nothing between the camera and Nico is hit

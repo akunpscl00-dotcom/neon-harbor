@@ -292,9 +292,9 @@ async function testTitles() {
   console.log('--- Gelar (titles from total top up)');
   const { titleFor, nextTitle, TITLES } = await import('../game/src/catalog.js');
   const tf = (n) => (titleFor(n) || { id: null }).id;
-  const cases = [[0, null], [99999, null], [100000, 'novice'], [249999, 'novice'], [250000, 'elite'], [499999, 'elite'], [500000, 'pro'], [749999, 'pro'], [750000, 'master'], [999999, 'master'], [1000000, 'legend'], [25000000, 'legend']];
+  const cases = [[0, null], [99999, null], [100000, 'elite'], [249999, 'elite'], [250000, 'pro'], [499999, 'pro'], [500000, 'master'], [749999, 'master'], [750000, 'legend'], [999999, 'legend'], [1000000, 'mythic'], [25000000, 'mythic']];
   ok(cases.every(([n, id]) => tf(n) === id), `tier boundaries (${cases.map(([n]) => `${n}=${tf(n)}`).join(' ')})`);
-  ok(nextTitle(99999).id === 'novice' && nextTitle(600000).id === 'master' && nextTitle(1000000) === null, 'next title: Novice from 0, Master from 600rb, none after Legend');
+  ok(nextTitle(99999).id === 'elite' && nextTitle(600000).id === 'legend' && nextTitle(1000000) === null, 'next title: Elite from 0, Legend from 600rb, none after Mythic');
   ok(TITLES.map((t) => t.label).join(',') === 'kuning,hijau,biru,ungu,merah', 'colours low->high: kuning, hijau, biru, ungu, merah');
 
   // Midtrans mode: only verified, paid orders count; re-notifications don't double count
@@ -328,22 +328,22 @@ async function testTitles() {
     await notify(o1, 100000);
     await notify(o1, 100000);
     let p = await me();
-    ok(p.spent === 100000 && p.title === 'novice', `paid Rp100.000 -> Novice, repeats not double counted (spent ${p.spent})`);
+    ok(p.spent === 100000 && p.title === 'elite', `paid Rp100.000 -> Elite, repeats not double counted (spent ${p.spent})`);
     await sleep(200);
-    ok(wa.msgs.some((m) => m.t === 'wallet' && m.titleUp === 'novice'), 'player gets a "gelar baru" event');
-    ok(wv.msgs.some((m) => m.t === 'sys' && m.g === 'novice' && m.text.includes('Raka naik gelar jadi Novice')), 'room hears "Raka naik gelar jadi Novice!"');
+    ok(wa.msgs.some((m) => m.t === 'wallet' && m.titleUp === 'elite'), 'player gets a "gelar baru" event');
+    ok(wv.msgs.some((m) => m.t === 'sys' && m.g === 'elite' && m.text.includes('Raka naik gelar jadi Elite')), 'room hears "Raka naik gelar jadi Elite!"');
     const o2 = await order('b550');
     mockState[o2].status = 'settlement';
     await notify(o2, 50000);
     p = await me();
-    ok(p.spent === 150000 && p.title === 'novice', 'cumulative across orders: Rp150.000 still Novice');
+    ok(p.spent === 150000 && p.title === 'elite', 'cumulative across orders: Rp150.000 still Elite');
     const wrongAmt = await order('b1200');
     mockState[wrongAmt].status = 'settlement';
     await notify(wrongAmt, 10000);
     ok((await me()).spent === 150000, 'signed notice with wrong amount: not counted');
     await notify(wrongAmt, 100000);
     p = await me();
-    ok(p.spent === 250000 && p.title === 'elite', 'Rp250.000 -> Elite');
+    ok(p.spent === 250000 && p.title === 'pro', 'Rp250.000 -> Pro');
     const nUps = wa.msgs.filter((m) => m.titleUp).length;
     const o4 = await order('b100');
     mockState[o4].status = 'settlement';
@@ -354,12 +354,12 @@ async function testTitles() {
     wa.send(JSON.stringify({ t: 'chat', text: 'halo' }));
     await sleep(400);
     const snap = wv.msgs.filter((m) => m.t === 'snap').pop();
-    ok(snap && snap.p.find((x) => x.n === 'Raka' && x.g === 'elite'), 'other players see the gelar in the room snapshot');
-    ok(wv.msgs.some((m) => m.t === 'chat' && m.g === 'elite'), 'chat lines carry the gelar');
+    ok(snap && snap.p.find((x) => x.n === 'Raka' && x.g === 'pro'), 'other players see the gelar in the room snapshot');
+    ok(wv.msgs.some((m) => m.t === 'chat' && m.g === 'pro'), 'chat lines carry the gelar');
     // client can't set it
-    await call(base, 'POST', '/api/sync', { cash: 10, spent: 9999999, title: 'legend' }, tok);
+    await call(base, 'POST', '/api/sync', { cash: 10, spent: 9999999, title: 'mythic' }, tok);
     p = await me();
-    ok(p.spent === 260000 && p.title === 'elite', 'client cannot fake spent/title');
+    ok(p.spent === 260000 && p.title === 'pro', 'client cannot fake spent/title');
     wa.close(); wv.close();
   } finally { s.child.kill(); }
 
@@ -376,10 +376,10 @@ async function testTitles() {
       await call(dbase, 'POST', '/api/topup/demo-confirm', { orderId: o.j.orderId }, a.j.token);
       seen.push(c.j.profile.title);
     }
-    const exp = ['novice', 'novice', 'elite', 'elite', 'pro', 'pro', 'pro', 'master', 'master', 'legend'];
+    const exp = ['elite', 'elite', 'pro', 'pro', 'master', 'master', 'master', 'legend', 'legend', 'mythic'];
     ok(seen.join() === exp.join(), `demo: tiers climb with each Rp100.000 (${seen.join(',')})`);
     const me = (await call(dbase, 'GET', '/api/me', null, a.j.token)).j.profile;
-    ok(me.spent === 1000000 && me.title === 'legend', 'Rp1.000.000 -> Legend');
+    ok(me.spent === 1000000 && me.title === 'mythic', 'Rp1.000.000 -> Mythic');
   } finally { d.child.kill(); }
 
   // migration: an existing db without `spent` gets titles from its paid orders
@@ -401,14 +401,104 @@ async function testTitles() {
     try { await waitUp(`http://127.0.0.1:${port}`); return (await call(`http://127.0.0.1:${port}`, 'GET', '/api/me', null, tok)).j.profile; } finally { child.kill(); await sleep(300); }
   };
   let m = await mig(18908, { NODE_ENV: 'production', ALLOW_GUEST: '1', MIDTRANS_SERVER_KEY: FAKE_KEY });
-  ok(m && m.spent === 550000 && m.title === 'pro', `migration: paid Midtrans orders only -> Rp550.000 Pro (got ${m && m.spent})`);
+  ok(m && m.spent === 550000 && m.title === 'master', `migration: paid Midtrans orders only -> Rp550.000 Master (got ${m && m.spent})`);
   m = await mig(18908, { NODE_ENV: 'production', ALLOW_GUEST: '1' });
-  ok(m && m.spent === 550000 && m.title === 'pro', 'live server without key never counts demo orders');
+  ok(m && m.spent === 550000 && m.title === 'master', 'live server without key never counts demo orders');
   m = await mig(18908, {});
-  ok(m && m.spent === 1550000 && m.title === 'legend', 'local Mode Demo counts demo orders (testing only)');
+  ok(m && m.spent === 1550000 && m.title === 'mythic', 'local Mode Demo counts demo orders (testing only)');
+}
+
+// ---- GM (the owner's account)
+async function testGM() {
+  console.log('--- GM (owner account from GM_EMAILS / GM_SUBS)');
+  const { GM_TITLE, findTitle } = await import('../game/src/catalog.js');
+  ok(findTitle('gm') === GM_TITLE && GM_TITLE.color === '#8b0000', 'catalog: GM title is dark red (#8b0000)');
+  ok(findTitle('legend').aura === true && !findTitle('legend').crown && findTitle('mythic').crown === true && !findTitle('mythic').aura, 'effects: Legend soft aura only, Mythic glow + sweep + crown');
+  const run = async (port, extraEnv, fn) => {
+    const s = startServer(port, { GOOGLE_CLIENT_ID: CLIENT_ID, GOOGLE_JWKS_URL: 'http://127.0.0.1:18901/certs', ...extraEnv });
+    const base = `http://127.0.0.1:${port}`;
+    try { await waitUp(base); await fn(base); } finally { s.child.kill(); await sleep(300); }
+  };
+  const login = (base, claims) => call(base, 'POST', '/api/login/google', { credential: googleToken(claims) });
+  const open = (base, t) => new Promise((res) => {
+    const ws = new WebSocket(`${base.replace('http', 'ws')}/ws`);
+    ws.msgs = [];
+    ws.on('message', (d) => ws.msgs.push(JSON.parse(d)));
+    ws.on('close', (c) => { ws.code = c; });
+    ws.on('open', () => { ws.send(JSON.stringify({ t: 'hello', token: t })); res(ws); });
+  });
+  const demoTopups = async (base, tok, n) => {
+    let last;
+    for (let i = 0; i < n; i += 1) {
+      const o = await call(base, 'POST', '/api/topup', { packageId: 'b1200' }, tok);
+      last = await call(base, 'POST', '/api/topup/demo-confirm', { orderId: o.j.orderId }, tok);
+    }
+    return last;
+  };
+
+  // 1) GM set by email (mixed case, with spaces) and by Google account id
+  await run(18909, { GM_EMAILS: ' Bos.Owner@Example.com , other@example.org', GM_SUBS: '3000003' }, async (base) => {
+    const bos = await login(base, { sub: '9000009', email: 'bos.owner@example.COM', given_name: 'Bos' });
+    ok(bos.status === 200 && bos.j.profile.gm === true && bos.j.profile.title === 'gm', 'GM by email, compared case-insensitively');
+    ok(bos.j.profile.houses.length === 4 && bos.j.profile.permanent.includes('paket_senjata'), 'GM profile owns every house and the full weapon pack');
+    ok(!('email' in bos.j.profile), 'GM email still never sent to the client');
+    const unverified = await login(base, { sub: '9000010', email: 'bos.owner@example.com', email_verified: false, given_name: 'Palsu' });
+    ok(unverified.status === 200 && unverified.j.profile.gm === false, 'same email but not Google-verified: not GM');
+    const bySub = await login(base, { sub: '3000003', email: 'someone@example.net', given_name: 'Sub' });
+    ok(bySub.j.profile.gm === true, 'GM by Google account id (GM_SUBS)');
+    const andi = await login(base, { sub: '1000001', email: 'andi@example.com', given_name: 'Andi' });
+    ok(andi.j.profile.gm === false && andi.j.profile.title === null, 'normal player is not GM');
+    // client can't fake it
+    const fake = await call(base, 'POST', '/api/sync', { cash: 100, gm: true, title: 'gm', spent: 9999999 }, andi.j.token);
+    ok(fake.j.profile.gm === false && fake.j.profile.title === null, 'client cannot claim GM through /api/sync');
+    // GM spend doesn't count; GM outranks Mythic
+    const bosTop = await demoTopups(base, bos.j.token, 10);
+    ok(bosTop.j.profile.spent === 0 && bosTop.j.profile.title === 'gm' && bosTop.j.profile.berlian === 12000, 'GM top ups: Berlian credited, Rp0 counted for titles, title stays GM');
+    const andiTop = await demoTopups(base, andi.j.token, 10);
+    ok(andiTop.j.profile.title === 'mythic', 'a normal player with the same Rp1.000.000 gets Mythic (GM stays above)');
+    // GM shop: houses/permanent already owned, one-off items free
+    ok((await call(base, 'POST', '/api/buy', { itemId: 'villa', currency: 'berlian' }, bos.j.token)).status === 409, 'GM already owns every house');
+    const vest = await call(base, 'POST', '/api/buy', { itemId: 'armor' }, bos.j.token);
+    ok(vest.status === 200 && vest.j.profile.berlian === 12000, 'GM gets one-off items without spending Berlian');
+    // rooms: others see the GM flag; a player can't send gm in their state
+    const wa = await open(base, andi.j.token);
+    await sleep(200);
+    const wb = await open(base, bos.j.token);
+    await sleep(300);
+    wa.send(JSON.stringify({ t: 's', x: 1, z: 1, gm: true, g: 'gm', id: bos.j.profile.id, n: 'Bos' }));
+    wb.send(JSON.stringify({ t: 's', x: 2, z: 2 }));
+    await sleep(1200);
+    wb.send(JSON.stringify({ t: 'chat', text: 'halo semua' }));
+    await sleep(400);
+    const snap = [...wa.msgs].reverse().find((m) => m.t === 'snap' && m.p.length === 2);
+    const meA = snap && snap.p.find((x) => x.n === 'Andi');
+    const meB = snap && snap.p.find((x) => x.n === 'Bos');
+    ok(meB && meB.gm === true && meB.g === 'gm', 'room snapshot: GM shows gm:true, title gm');
+    ok(meA && meA.gm === false && meA.g === 'mythic' && meA.id === andi.j.profile.id, 'a player sending gm/g/id in their state cannot fake GM or impersonate');
+    const chat = wa.msgs.find((m) => m.t === 'chat' && m.text === 'halo semua');
+    ok(chat && chat.gm === true && chat.g === 'gm', 'GM chat line carries gm:true + GM badge');
+    ok(wa.msgs.some((m) => m.t === 'sys' && m.g === 'gm' && /GM Bos/.test(m.text)), 'GM joining is announced to the room with the GM badge');
+    wa.close(); wb.close();
+  });
+
+  // 2) no GM env: nobody is GM
+  await run(18910, {}, async (base) => {
+    const bos = await login(base, { sub: '9000009', email: 'bos.owner@example.com', given_name: 'Bos' });
+    ok(bos.status === 200 && bos.j.profile.gm === false && bos.j.profile.title === null, 'no GM_EMAILS / GM_SUBS: nobody is GM');
+  });
+
+  // 3) guest mode: guests are never GM, even with GM env set
+  const g = startServer(18911, { NODE_ENV: 'production', ALLOW_GUEST: '1', GM_EMAILS: 'bos.owner@example.com', GM_SUBS: '3000003' });
+  try {
+    const base = 'http://127.0.0.1:18911';
+    await waitUp(base);
+    const guest = await call(base, 'POST', '/api/guest', { name: 'bos.owner@example.com' });
+    ok(guest.status === 200 && guest.j.profile.gm === false, 'guest accounts are never GM');
+  } finally { g.child.kill(); await sleep(300); }
 }
 
 try {
+  await testGM();
   await testTitles();
   await testGoogle();
   await testProductionNoKey();

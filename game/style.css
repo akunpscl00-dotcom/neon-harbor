@@ -200,12 +200,25 @@ html.touch #online-ui .key { display: none; }
 .gelar { display: inline-block; font-size: 0.78em; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; font-style: normal;
   color: var(--gc); border: 1px solid var(--gc); border-radius: 4px; padding: 0 5px; margin-right: 5px; line-height: 1.5;
   background: #0c0818cc; text-shadow: 0 0 6px color-mix(in srgb, var(--gc) 60%, transparent); vertical-align: 1px; }
-.gelar-legend { position: relative; padding-left: 18px; overflow: hidden;
+.gelar-legend { box-shadow: 0 0 5px #b066ff66; animation: legend-aura 3.2s ease-in-out infinite; }
+@keyframes legend-aura { 50% { box-shadow: 0 0 8px #b066ffaa; } }
+.gelar-mythic { position: relative; padding-left: 18px; overflow: hidden;
   background: linear-gradient(100deg, #2a0710 0%, #2a0710 40%, #6b1424 50%, #2a0710 60%, #2a0710 100%) 0 0 / 300% 100%;
   animation: gelar-shine 2.4s linear infinite; box-shadow: 0 0 8px #ff3b3b99; }
-.gelar-legend::before { content: ''; position: absolute; left: 4px; top: 50%; width: 10px; height: 7px; transform: translateY(-55%);
+.gelar-mythic::before { content: ''; position: absolute; left: 4px; top: 50%; width: 10px; height: 7px; transform: translateY(-55%);
   background: #ffcc33; clip-path: polygon(0 100%, 0 25%, 25% 60%, 50% 0, 75% 60%, 100% 25%, 100% 100%); }
 @keyframes gelar-shine { from { background-position: 100% 0; } to { background-position: -200% 0; } }
+/* GM (game creator): dark-red plate, bright edge, gold star */
+.gelar-gm { position: relative; padding-left: 18px; color: #fff4f0; border: 2px solid #ffcc33; overflow: hidden;
+  background: linear-gradient(100deg, #8b0000 0%, #8b0000 40%, #c9851a 50%, #8b0000 60%, #8b0000 100%) 0 0 / 300% 100%;
+  outline: 1px solid #ff4d4d; outline-offset: -4px; text-shadow: 0 0 3px #000, 0 0 2px #000;
+  animation: gm-sweep 3.2s linear infinite, gm-pulse 2.2s ease-in-out infinite; box-shadow: 0 0 8px #ff2020aa; }
+.gelar-gm::before { content: ''; position: absolute; left: 4px; top: 50%; width: 10px; height: 11px; transform: translateY(-50%);
+  background: radial-gradient(circle at 50% 45%, #8b0000 0 22%, transparent 24%), #ffcc33;
+  clip-path: polygon(0 0, 100% 0, 100% 45%, 50% 100%, 0 45%); }
+@keyframes gm-sweep { from { background-position: 100% 0; } to { background-position: -200% 0; } }
+@keyframes gm-pulse { 50% { box-shadow: 0 0 16px #ff2020, 0 0 4px #ffcc33; } }
+#chat-log b.gm-name { color: #d01818; text-shadow: 0 0 6px #ff4d4d88, 0 0 1px #fff; }
 #chat-log .gelar-up { color: var(--gc); font-style: normal; font-weight: 700; }
 .gelar-big { color: var(--gc); text-shadow: 0 0 24px var(--gc), 0 4px 0 #0008; }
 #title-account { margin-top: 10px; font-size: 15px; color: #ffffffcc; text-align: center; }

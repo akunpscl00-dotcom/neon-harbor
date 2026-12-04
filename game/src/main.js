@@ -1,7 +1,7 @@
 // Neon Harbor: boots the city and every system, runs the frame loop, and owns the game's modes
 // (title, play, pause, shop, flatlined), money, the clock, saving and respawning.
 import * as THREE from 'three';
-import { CLOCK, blockCenter, roadCenter } from './config.js';
+import { CLOCK, PLAYER, WEAPONS, WEAPON_ORDER, blockCenter, roadCenter } from './config.js';
 import { buildCity, collideCircle, districtAt } from './city.js';
 import { Sky } from './sky.js';
 import { Effects } from './effects.js';
@@ -241,8 +241,19 @@ class Game {
     if (prof) {
       for (const h of prof.houses) this.houses.add(h);
       for (const id of prof.permanent) this.applyItem(findPremium(id), true);
+      if (prof.gm === true) this.applyGM();
     }
     this.places.refreshHouses();
+  }
+
+  /** GM: every weapon with unlimited ammo, full health and armour. Only when the server's profile says gm. */
+  applyGM() {
+    const p = this.player;
+    for (const id of WEAPON_ORDER) { p.owned.add(id); p.ammo[id] = Infinity; }
+    if (WEAPONS[p.weapon] && WEAPONS[p.weapon].mag) p.mag = WEAPONS[p.weapon].mag;
+    else if (p.weapon === 'fists') p.selectWeapon('pistol');
+    p.body.health = PLAYER.maxHealth;
+    p.armor = 100;
   }
 
   /** Give the player what a shop item contains. quiet = re-applying an item already owned. */
@@ -282,6 +293,7 @@ class Game {
 
   onBusted() {
     if (this.mode !== 'play') return;
+    if (this.online && this.online.gm) { this.police.reset(); this.hud.feed('GM: polisi mundur'); return; }
     this.stats.busts += 1;
     this.mode = 'dead';
     this.busted = true;

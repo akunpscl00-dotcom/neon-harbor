@@ -38,7 +38,34 @@ function drawCrown(x, cx, y, w, color) {
   for (const [dx, dy] of [[-w / 2, -h * 0.55], [0, -h], [w / 2, -h * 0.55]]) { x.beginPath(); x.arc(cx + dx, y + dy, w * 0.07, 0, Math.PI * 2); x.fill(); }
 }
 
-/** Draw a name tag (and the gelar above it, if any) onto a canvas. phase animates the Legend shimmer. */
+/** A small five-point star (the GM mark). */
+function drawStar(x, cx, cy, r, fill) {
+  x.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI) / 5;
+    const rr = i % 2 ? r * 0.45 : r;
+    x.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr);
+  }
+  x.closePath();
+  x.fillStyle = fill;
+  x.fill();
+}
+
+/** A small gold shield with a star (the GM mark). */
+function drawShield(x, cx, cy, r) {
+  x.beginPath();
+  x.moveTo(cx - r * 0.8, cy - r * 0.85);
+  x.lineTo(cx + r * 0.8, cy - r * 0.85);
+  x.lineTo(cx + r * 0.8, cy - r * 0.1);
+  x.quadraticCurveTo(cx + r * 0.75, cy + r * 0.7, cx, cy + r);
+  x.quadraticCurveTo(cx - r * 0.75, cy + r * 0.7, cx - r * 0.8, cy - r * 0.1);
+  x.closePath();
+  x.fillStyle = '#ffcc33';
+  x.fill();
+  drawStar(x, cx, cy - r * 0.05, r * 0.5, '#8b0000');
+}
+
+/** Draw a name tag (and the gelar above it, if any) onto a canvas. phase animates the Mythic shimmer. */
 export function drawTag(c, text, titleId, phase = 0) {
   const t = findTitle(titleId);
   const x = c.getContext('2d');
@@ -49,9 +76,42 @@ export function drawTag(c, text, titleId, phase = 0) {
   const w = Math.min(250, x.measureText(text).width + 24);
   x.fillStyle = 'rgba(10,4,20,0.65)';
   x.fillRect(128 - w / 2, nameY - 33, w, 44);
-  x.fillStyle = '#7ff7e8';
+  x.fillStyle = t && t.gm ? '#ff6b6b' : '#7ff7e8';
   x.fillText(text, 128, nameY);
-  if (t) {
+  if (t && t.gm) {
+    // GM: dark-red plate with a gold + bright-red double edge, a slow dark-red pulse, a gold light
+    // sweep (Mythic's is red/white) and a gold shield mark on each side (Mythic has a crown)
+    x.font = 'bold 26px sans-serif';
+    const label = 'GM';
+    const tw = x.measureText(label).width + 76;
+    const left = 128 - tw / 2;
+    const top = 7; const hgt = 38;
+    const plate = () => { x.beginPath(); x.roundRect ? x.roundRect(left, top, tw, hgt, 9) : x.rect(left, top, tw, hgt); };
+    x.save();
+    x.shadowColor = '#ff2020';
+    x.shadowBlur = 10 + 7 * Math.sin(phase * 1.6);
+    x.fillStyle = t.color;
+    plate(); x.fill();
+    x.shadowBlur = 0;
+    // gold sweep, clipped to the plate
+    x.save();
+    plate(); x.clip();
+    const sweep = left + ((phase * 70) % (tw + 80)) - 40;
+    const gr = x.createLinearGradient(sweep - 26, 0, sweep + 26, 0);
+    gr.addColorStop(0, 'rgba(255,204,51,0)'); gr.addColorStop(0.5, 'rgba(255,214,90,0.55)'); gr.addColorStop(1, 'rgba(255,204,51,0)');
+    x.fillStyle = gr;
+    x.fillRect(left, top, tw, hgt);
+    x.restore();
+    x.lineWidth = 3; x.strokeStyle = '#ffcc33'; plate(); x.stroke();
+    x.lineWidth = 1.2; x.strokeStyle = t.edge;
+    x.beginPath(); x.roundRect ? x.roundRect(left + 3.5, top + 3.5, tw - 7, hgt - 7, 6) : x.rect(left + 3.5, top + 3.5, tw - 7, hgt - 7); x.stroke();
+    drawShield(x, left + 18, top + hgt / 2, 11);
+    drawShield(x, left + tw - 18, top + hgt / 2, 11);
+    x.fillStyle = '#fff4f0';
+    x.shadowColor = '#000'; x.shadowBlur = 3;
+    x.fillText(label, 128, top + 29);
+    x.restore();
+  } else if (t) {
     x.font = 'bold 24px sans-serif';
     const label = t.name.toUpperCase();
     const tw = x.measureText(label).width + (t.crown ? 44 : 20);
@@ -65,7 +125,7 @@ export function drawTag(c, text, titleId, phase = 0) {
     x.fill();
     x.stroke();
     if (t.crown) {
-      // Legend: glowing tag with a moving light sweep
+      // Mythic: glowing tag with a moving light sweep
       x.shadowColor = t.color;
       x.shadowBlur = 10 + 6 * Math.sin(phase * 3);
       const sweep = left + ((phase * 90) % (tw + 60)) - 30;
@@ -75,6 +135,12 @@ export function drawTag(c, text, titleId, phase = 0) {
       drawCrown(x, left + 18, 36, 22, '#ffcc33');
       x.fillStyle = gr;
       x.fillText(label, 128 + 12, 35);
+    } else if (t.aura) {
+      // Legend: a soft purple glow that breathes slowly (no sweep, no crown: weaker than Mythic)
+      x.shadowColor = t.color;
+      x.shadowBlur = 5 + 2 * Math.sin(phase * 1.2);
+      x.fillStyle = t.color;
+      x.fillText(label, 128, 35);
     } else {
       x.fillStyle = t.color;
       x.fillText(label, 128, 35);
@@ -96,11 +162,11 @@ function nameTag(text, titleId) {
   return sprite;
 }
 
-/** Redraw the Legend shimmer every few frames. */
+/** Redraw the Mythic shimmer every few frames. */
 function animateTag(tag, dt) {
   const u = tag.userData;
   const t = findTitle(u.title);
-  if (!t || !t.crown) return;
+  if (!t || !(t.crown || t.gm || t.aura)) return;
   u.phase += dt;
   u.acc = (u.acc || 0) + dt;
   if (u.acc < 0.08) return;
@@ -301,7 +367,10 @@ export class Online {
   }
 
   setProfile(p) {
+    const wasGM = this.gm;
     this.profile = p;
+    // GM powers come only from the server's profile (gm:true), never from anything stored on the phone
+    if (this.gm && !wasGM && this.game.player && this.game.mode !== 'title') this.game.applyOnlineProfile();
     this.game.hud.berlian(this);
     const title = document.getElementById('title');
     if (this.game.menu && title && !title.classList.contains('hidden')) this.game.menu.accountLine();
@@ -370,7 +439,7 @@ export class Online {
       const r = this.remotes.get(m.id);
       if (r) { r.remove(); this.remotes.delete(m.id); }
     } else if (m.t === 'chat') {
-      g.hud.chat(m.from, m.text, m.id === this.myId, m.g);
+      g.hud.chat(m.from, m.text, m.id === this.myId, m.g, !!m.gm);
     } else if (m.t === 'sys') {
       g.hud.chat('', m.text, false, m.g);
     } else if (m.t === 'wallet') {
@@ -382,6 +451,7 @@ export class Online {
   }
 
   get title() { return this.profile ? this.profile.title || null : null; }
+  get gm() { return !!(this.profile && this.profile.gm === true); }
 
   /** Our own name tag + gelar, shown above our head while we're in an online room. */
   updateSelfTag(dt) {

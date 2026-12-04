@@ -14,6 +14,10 @@
 //                             local dev (NODE_ENV not production); a live server without it has online OFF.
 //   ALLOW_GUEST               "1" allows guest accounts even when NODE_ENV=production (testing only).
 //   GOOGLE_JWKS_URL           override Google's key list (tests use a local mock).
+//   GM_EMAILS                 comma-separated Google emails of the game master(s) (the owner). Compared
+//                             case-insensitively with the Google-verified email. Never commit it.
+//   GM_SUBS                   comma-separated Google account IDs ("sub") that are GM, as an alternative.
+//                             Neither set = nobody is GM. Guest accounts can never be GM.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -21,7 +25,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { makeGoogleVerifier } from './google.js';
-import { HOUSES, PREMIUM_ITEMS, TOPUP_PACKAGES, TITLES, findHouse, findPremium, findPackage, titleFor, titleRank } from '../game/src/catalog.js';
+import { HOUSES, PREMIUM_ITEMS, TOPUP_PACKAGES, TITLES, GM_TITLE, findHouse, findPremium, findPackage, titleFor, titleRank } from '../game/src/catalog.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const GAME_DIR = path.resolve(HERE, '../game');
@@ -40,6 +44,9 @@ const verifyGoogle = makeGoogleVerifier({ clientId: GOOGLE_CLIENT_ID, ...(proces
 // payment methods shown on the Midtrans page: QRIS (any bank / e-wallet app), GoPay, ShopeePay, bank VAs.
 // Midtrans only shows the ones activated on the merchant account.
 const ENABLED_PAYMENTS = ['other_qris', 'gopay', 'shopeepay', 'bca_va', 'bni_va', 'bri_va', 'permata_va', 'echannel'];
+const envList = (v) => String(v || '').split(',').map((x) => x.trim()).filter(Boolean);
+const GM_EMAILS = new Set(envList(process.env.GM_EMAILS).map((e) => e.toLowerCase()));
+const GM_SUBS = new Set(envList(process.env.GM_SUBS));
 const MAX_SESSIONS = 5;
 const ROOM_SIZE = 25;
 const TICK_MS = 100;
@@ -73,12 +80,18 @@ for (const p of Object.values(db.players)) {
 // accounts get their title (migration) and a hand-edited `spent` can't stick. Demo orders only count
 // on a server that is itself in Mode Demo (local testing); a live server never counts them.
 const countsForTitle = (o) => o.status === 'paid' && (o.via === 'midtrans' || (o.via === 'demo' && DEMO_ALLOWED));
+/**
+ * GM (game master = the owner): decided only here, from the Google-verified account and the GM_EMAILS /
+ * GM_SUBS env settings. Guests (no Google account) are never GM. The game can't claim it.
+ */
+const isGM = (p) => !!(p && p.googleSub && LOGIN_MODE === 'google' && (GM_SUBS.has(p.googleSub) || (p.email && p.emailVerified && GM_EMAILS.has(String(p.email).toLowerCase()))));
 for (const p of Object.values(db.players)) p.spent = 0;
 for (const o of Object.values(db.orders)) {
   const p = db.players[o.playerId];
-  if (p && countsForTitle(o)) p.spent += Math.max(0, Math.round(Number(o.amount) || 0));
+  if (p && !isGM(p) && countsForTitle(o)) p.spent += Math.max(0, Math.round(Number(o.amount) || 0));
 }
-const titleId = (p) => { const t = titleFor(p.spent || 0); return t ? t.id : null; };
+// GM outranks every spender title and replaces it
+const titleId = (p) => { if (isGM(p)) return GM_TITLE.id; const t = titleFor(p.spent || 0); return t ? t.id : null; };
 function newSession(p) {
   const token = crypto.randomBytes(24).toString('hex');
   const h = hashToken(token);
@@ -100,7 +113,11 @@ function cleanName(raw) {
 }
 
 function publicProfile(p) {
-  return { id: p.id, name: p.name, cash: p.cash, berlian: p.berlian, houses: p.houses, permanent: p.permanent, google: !!p.googleSub, spent: p.spent || 0, title: titleId(p) };
+  if (isGM(p)) {
+    // the owner's account: every house and every permanent item, no spend counted
+    return { id: p.id, name: p.name, cash: p.cash, berlian: p.berlian, houses: HOUSES.map((h) => h.id), permanent: PREMIUM_ITEMS.filter((i) => i.permanent).map((i) => i.id), google: true, spent: 0, title: GM_TITLE.id, gm: true };
+  }
+  return { id: p.id, name: p.name, cash: p.cash, berlian: p.berlian, houses: p.houses, permanent: p.permanent, google: !!p.googleSub, spent: p.spent || 0, title: titleId(p), gm: false };
 }
 
 // ---------------------------------------------------------------- http helpers
@@ -177,10 +194,10 @@ function creditOrder(order, how) {
   order.via = how;
   p.berlian += order.berlian;
   const before = titleId(p);
-  if (countsForTitle(order)) p.spent = (p.spent || 0) + order.amount;
+  if (!isGM(p) && countsForTitle(order)) p.spent = (p.spent || 0) + order.amount;
   const after = titleId(p);
   persist(true);
-  const up = after && titleRank(after) > titleRank(before) ? after : null;
+  const up = !isGM(p) && after && titleRank(after) > titleRank(before) ? after : null;
   notifyPlayer(p.id, { t: 'wallet', profile: publicProfile(p), note: `+${order.berlian} Berlian masuk`, ...(up ? { titleUp: up } : {}) });
   if (up) {
     const name = TITLES[titleRank(up)].name;
@@ -303,7 +320,8 @@ async function googleLogin(req, res, body) {
     p.linkedAt = new Date().toISOString();
     byGoogleSub.set(claims.sub, p.id);
   }
-  p.email = typeof claims.email === 'string' ? claims.email.slice(0, 120) : null; // kept server-side only (support)
+  p.email = typeof claims.email === 'string' ? claims.email.slice(0, 120) : null; // kept server-side only (support, GM check)
+  p.emailVerified = claims.email_verified === true || claims.email_verified === 'true';
   p.lastLogin = new Date().toISOString();
   const token = newSession(p);
   persist(true);
@@ -370,6 +388,16 @@ async function api(req, res, url) {
     const currency = body.currency === 'berlian' ? 'berlian' : 'cash';
     const house = findHouse(body.itemId);
     const item = findPremium(body.itemId);
+    if (isGM(p)) {
+      // GM already owns every house and permanent item; one-off items (vest, ammo, cash case) are free
+      if (house || (item && item.permanent)) { send(res, 409, { error: 'GM sudah punya semuanya' }); return; }
+      if (item) {
+        if (item.cash) p.cash += item.cash;
+        persist(true);
+        send(res, 200, { profile: publicProfile(p), grant: { item: item.id } });
+        return;
+      }
+    }
     if (house) {
       if (p.houses.includes(house.id)) { send(res, 409, { error: 'rumah ini sudah punyamu' }); return; }
       if (currency === 'berlian') {
@@ -471,7 +499,7 @@ wss.on('connection', (ws) => {
       rooms.get(room).add(ws);
       clients.set(ws, { player, room, tokenHash, state: null, lastChat: 0, chatCount: 0 });
       ws.send(JSON.stringify({ t: 'welcome', id: player.id, room, max: ROOM_SIZE, profile: publicProfile(player) }));
-      broadcast(room, { t: 'sys', text: `${player.name} masuk kota` }, ws);
+      broadcast(room, isGM(player) ? { t: 'sys', text: `GM ${player.name} (pembuat game) masuk kota`, g: GM_TITLE.id } : { t: 'sys', text: `${player.name} masuk kota` }, ws);
       return;
     }
     if (msg.t === 's') {
@@ -487,7 +515,7 @@ wss.on('connection', (ws) => {
       if (now - c.lastChat < 1000) return;
       c.lastChat = now;
       const text = String(msg.text || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 120);
-      if (text) broadcast(c.room, { t: 'chat', from: c.player.name, id: c.player.id, g: titleId(c.player), text });
+      if (text) broadcast(c.room, { t: 'chat', from: c.player.name, id: c.player.id, g: titleId(c.player), gm: isGM(c.player), text });
     }
   });
   ws.on('close', () => {
@@ -509,14 +537,14 @@ setInterval(() => {
     const list = [];
     for (const ws of set) {
       const c = clients.get(ws);
-      if (c && c.state) list.push({ id: c.player.id, n: c.player.name, g: titleId(c.player), ...c.state });
+      if (c && c.state) list.push({ ...c.state, id: c.player.id, n: c.player.name, g: titleId(c.player), gm: isGM(c.player) });
     }
     broadcast(roomId, { t: 'snap', ts: now, p: list });
   }
 }, TICK_MS);
 
 server.listen(PORT, () => {
-  console.log(`Neon Harbor server on :${PORT} | login: ${LOGIN_MODE} | top up: ${SERVER_KEY ? (IS_PRODUCTION ? 'Midtrans PRODUCTION' : 'Midtrans Sandbox') : DEMO_ALLOWED ? 'Mode Demo' : 'off'} | data: ${DB_FILE}`);
+  console.log(`Neon Harbor server on :${PORT} | login: ${LOGIN_MODE} | GM: ${GM_EMAILS.size + GM_SUBS.size ? 'set' : 'none'} | top up: ${SERVER_KEY ? (IS_PRODUCTION ? 'Midtrans PRODUCTION' : 'Midtrans Sandbox') : DEMO_ALLOWED ? 'Mode Demo' : 'off'} | data: ${DB_FILE}`);
 });
 
 process.on('SIGTERM', () => { persist(true); process.exit(0); });
