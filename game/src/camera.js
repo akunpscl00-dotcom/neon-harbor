@@ -13,8 +13,17 @@ export class CameraRig {
     this.sensitivity = 0.0025;
     this.idle = 0;
     this.kick = 0;
+    this.recoilP = 0; // camera climb from recoil (radians), recovers on its own
+    this.recoilY = 0;
     this.pos = new THREE.Vector3();
     this.look = new THREE.Vector3();
+  }
+
+  /** Recoil: the view climbs (and drifts a little sideways); it settles back after the shot. */
+  addRecoil(amount) {
+    this.recoilP = Math.min(0.35, this.recoilP + amount);
+    this.recoilY += (Math.random() - 0.5) * amount * 0.7;
+    this.kick += amount * 0.4;
   }
 
   snapBehind(heading) {
@@ -53,15 +62,24 @@ export class CameraRig {
       dist = aiming ? 3.4 : 4.8;
       height = aiming ? 0.35 : 0.45;
       side = aiming ? 1.05 : 0.4;
-      // Sniper: aiming looks through the scope
-      fov = aiming ? (b.scope ? 18 : 52) : 62;
+      // Sniper: aiming looks through the scope, first person from the eye, with a slow sway
+      fov = aiming ? (b.scope ? 14 : 52) : 62;
+      if (b.scope) { dist = 0.05; height = 0.2; side = 0.12; }
     }
-    const fx = Math.sin(this.yaw);
-    const fz = Math.cos(this.yaw);
+    this.recoilP *= Math.exp(-dt * 7);
+    this.recoilY *= Math.exp(-dt * 7);
+    const scoped = !v && player.body.scope;
+    if (scoped !== !!this.wasScoped) { player.body.group.visible = !scoped; this.wasScoped = scoped; }
+    const sway = scoped ? 1 + Math.min(1, player.body.speed / 3) * 2 : 0;
+    this.sway = (this.sway || 0) + dt;
+    const yaw = this.yaw + this.recoilY + (sway ? Math.sin(this.sway * 0.9) * 0.0035 * sway : 0);
+    const pitch = this.pitch - this.recoilP + (sway ? Math.sin(this.sway * 1.3 + 1) * 0.0028 * sway : 0);
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
     const rx = -fz;
     const rz = fx;
-    const cp = Math.cos(this.pitch);
-    const sp = Math.sin(this.pitch);
+    const cp = Math.cos(pitch);
+    const sp = Math.sin(pitch);
     const want = new THREE.Vector3(
       target.x - fx * dist * cp + rx * side,
       target.y + height + sp * dist,
@@ -80,8 +98,10 @@ export class CameraRig {
     const k = v ? Math.min(1, dt * 9) : 1;
     this.pos.lerp(want, k);
     if (!v) this.pos.copy(want);
-    this.kick = Math.max(0, this.kick - dt * 0.3);
-    const lookAhead = new THREE.Vector3(target.x + rx * side + fx * 6, target.y + 0.4 - this.pitch * 2.2 + 2.2 * 0.25 + this.kick * 10, target.z + rz * side + fz * 6);
+    this.kick = Math.max(0, this.kick - dt * 1.2);
+    const lookAhead = scoped
+      ? new THREE.Vector3(this.pos.x + fx * cp * 10, this.pos.y - sp * 10, this.pos.z + fz * cp * 10)
+      : new THREE.Vector3(target.x + rx * side + fx * 6, target.y + 0.4 - pitch * 2.2 + 2.2 * 0.25 + this.kick * 4, target.z + rz * side + fz * 6);
     this.camera.position.copy(this.pos);
     if (shake > 0) {
       this.camera.position.x += (Math.random() - 0.5) * shake * 0.6;

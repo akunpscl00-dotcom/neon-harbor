@@ -1,7 +1,7 @@
 // Menus: the title screen, the pause menu (map, story, stats, settings, controls, save/load) and the Lockbox Arms shop.
 import { showCharacter } from './charpick.js';
 import { WEAPONS, VEHICLES } from './config.js';
-import { HOUSES, PREMIUM_ITEMS, TOPUP_PACKAGES, TITLES, WEAPON_SKINS, FIRST_TOPUP_PROMO, findHouse, findTitle, nextTitle, rupiah, itemCurrency, itemPrice, regularBonusPct } from './catalog.js';
+import { HOUSES, PREMIUM_ITEMS, TOPUP_PACKAGES, TITLES, WEAPON_SKINS, SKIN_STYLES, SKIN_WEAPONS, findSkin, FIRST_TOPUP_PROMO, findHouse, findTitle, nextTitle, rupiah, itemCurrency, itemPrice, regularBonusPct } from './catalog.js';
 import { COSTUMES, SHOP_COSTUMES, findCostume } from './costumes.js';
 import { BULLETIN, BULLETIN_VERSION } from './bulletin.js';
 import { titleBadge } from './hud.js';
@@ -11,6 +11,8 @@ import { play, volume, setVolumes } from './audio.js';
 import { STORY } from './missions.js';
 import { t, tr, getLang, toggleLang, LANGS } from './i18n.js';
 import { menuPhase2, PHASE2_TABS, PHASE2_TITLES } from './menu2.js';
+import { SkinPreview } from './skinpreview.js';
+import { weaponFx } from './weaponmodels.js';
 import { showAccount } from './account.js';
 
 const $ = (id) => document.getElementById(id);
@@ -341,6 +343,17 @@ export class Menu {
       lb.addEventListener('click', () => { play('click'); toggleLang(); this.renderPause(); });
       lr.appendChild(lb);
       body.appendChild(lr);
+      // Efek senjata (v1.4.1): Rendah turns off skin auras and extra particles for slower phones
+      const fr = document.createElement('div');
+      fr.className = 'row';
+      fr.innerHTML = `<span>${tr('Weapon effects', 'Efek senjata')}</span>`;
+      const fb = document.createElement('button');
+      fb.id = 'fx-toggle';
+      fb.textContent = weaponFx.high ? tr('High', 'Tinggi') : tr('Low', 'Rendah');
+      fb.title = tr('Low: no auras or extra particles (faster on phones)', 'Rendah: tanpa aura & partikel tambahan (lebih ringan di HP)');
+      fb.addEventListener('click', () => { play('click'); weaponFx.high = !weaponFx.high; this.saveSettings(); this.renderPause(); });
+      fr.appendChild(fb);
+      body.appendChild(fr);
     } else if (this.tab === 'controls') {
       body.innerHTML = `<table>${CONTROLS.map(([k, v]) => `<tr><td>${t(v)}</td><td>${t(k)}</td></tr>`).join('')}</table>`;
     } else if (this.tab === 'credits') {
@@ -376,7 +389,7 @@ export class Menu {
   }
 
   saveSettings() {
-    writeSettings({ master: volume.master, music: volume.music, sfx: volume.sfx, sensitivity: this.game.rig.sensitivity });
+    writeSettings({ master: volume.master, music: volume.music, sfx: volume.sfx, sensitivity: this.game.rig.sensitivity, fx: weaponFx.high ? 'high' : 'low' });
   }
 
   // ---- TOKO (4 Des 2026): two currencies. Koin = in-game money (earned by playing), Berlian = premium (top up).
@@ -413,6 +426,7 @@ export class Menu {
     const g = this.game;
     const on = g.online;
     const body = $('shop-body');
+    if (!(this.shopTab === 'berlian' && this.berlianSub === 'skin' && on && on.profile)) this.disposeSkinPreview();
     $('shop-title').textContent = { koin: 'Toko Koin', berlian: 'Toko Berlian', makanan: 'Warung Makan', rumah: 'Rumah & Mobil', topup: 'Top Up Berlian', event: 'Event', ...PHASE2_TITLES }[this.shopTab];
     body.innerHTML = '';
     const tabs = document.createElement('div');
@@ -575,22 +589,62 @@ export class Menu {
     }
   }
 
+  // Skin Senjata (v1.4.1): pick a weapon, see it turn in 3D with the skin, buy with Berlian only, wear / take off.
   shopSkins(body) {
     const g = this.game;
     const on = g.online;
     const prof = on.profile;
     const mine = new Set(prof.skins || []);
     const wearing = prof.skinOn || {};
-    let weapon = null;
-    for (const sk of WEAPON_SKINS) {
-      if (sk.weapon !== weapon) { weapon = sk.weapon; this.head(body, `${WEAPONS[weapon].name}${g.player.owned.has(weapon) ? '' : ' (belum punya senjatanya)'}`); }
-      const has = mine.has(sk.id);
-      const on1 = wearing[sk.weapon] === sk.id;
-      const btn = has
-        ? [on1 ? 'Dipakai' : 'Pakai', on1, async () => { try { await on.wearSkin(sk.weapon, sk.id); this.say(`Skin ${sk.name} dipakai di ${WEAPONS[sk.weapon].name}`); } catch (e) { this.say(e.message); } }]
-        : [`&#9670; ${sk.berlian}`, on.berlian < sk.berlian, async (b) => { b.disabled = true; try { await on.buySkin(sk.id); play('cash'); this.say(`Skin ${WEAPONS[sk.weapon].name} ${sk.name} dibeli & dipakai`); } catch (e) { play('fail'); this.say(e.message); } }];
-      this.row(body, `${WEAPONS[sk.weapon].name} ${sk.name}`, sk.glow ? 'menyala, kelihatan pemain lain' : 'kelihatan pemain lain', [btn], sk.glow ? `linear-gradient(90deg, ${sk.color} 60%, ${sk.glow})` : sk.camo ? `repeating-linear-gradient(45deg, ${sk.color} 0 5px, ${sk.camo} 5px 10px)` : sk.color);
+    const weapon = this.skinWeapon || 'pistol';
+    const tabs = document.createElement('div');
+    tabs.className = 'shop-tabs sub skin-weapons';
+    for (const id of SKIN_WEAPONS) {
+      const b = document.createElement('button');
+      b.textContent = WEAPONS[id].name;
+      b.classList.toggle('sel', id === weapon);
+      b.addEventListener('click', () => { play('click'); this.skinWeapon = id; this.skinLook = wearing[id] || null; this.renderShop(); });
+      tabs.appendChild(b);
     }
+    body.appendChild(tabs);
+    const worn = wearing[weapon] ? findSkin(wearing[weapon]) : null;
+    const lookId = this.skinLook !== undefined && this.skinLook !== null && this.skinLook.startsWith(`${weapon}_`) ? this.skinLook : worn ? worn.id : null;
+    const look = lookId ? findSkin(lookId) : null;
+    // one preview renderer for the whole tab; the canvas moves into each new render
+    try {
+      if (!this.skinPreview) this.skinPreview = new SkinPreview(320, 170);
+      const box = document.createElement('div');
+      box.className = 'skin-preview-box';
+      box.appendChild(this.skinPreview.canvas);
+      const cap = document.createElement('small');
+      cap.textContent = `${WEAPONS[weapon].name} · ${look ? look.name : 'standar'}${look && look.fx >= 3 ? ' · efek naga (kosmetik)' : look && look.fx >= 2 ? ' · efek galaksi (kosmetik)' : ''}`;
+      box.appendChild(cap);
+      body.appendChild(box);
+      this.skinPreview.show(weapon, look);
+    } catch { /* no WebGL for a second canvas: the list still works */ }
+    this.head(body, `Skin ${WEAPONS[weapon].name}${g.player.owned.has(weapon) || weapon === 'fists' ? '' : ' (belum punya senjatanya)'}`);
+    if (worn) this.row(body, `Dipakai: ${worn.name}`, '', [['Lepas skin', false, async () => { try { await on.wearSkin(weapon, null); this.skinLook = null; this.say(`Skin ${WEAPONS[weapon].name} dilepas`); } catch (e) { this.say(e.message); } }]]);
+    for (const st of SKIN_STYLES) {
+      const sk = WEAPON_SKINS.find((x) => x.id === `${weapon}_${st.key}`);
+      if (!sk) continue;
+      const has = mine.has(sk.id);
+      const on1 = wearing[weapon] === sk.id;
+      const view = ['Lihat', lookId === sk.id, () => { play('click'); this.skinLook = sk.id; this.renderShop(); }];
+      const btn = has
+        ? [on1 ? 'Dipakai' : 'Pakai', on1, async () => { try { await on.wearSkin(weapon, sk.id); this.skinLook = sk.id; this.say(`Skin ${sk.name} dipakai di ${WEAPONS[weapon].name}`); } catch (e) { this.say(e.message); } }]
+        : [`&#9670; ${sk.berlian}`, on.berlian < sk.berlian, async (b) => { b.disabled = true; try { await on.buySkin(sk.id); play('cash'); this.skinLook = sk.id; this.say(`Skin ${WEAPONS[weapon].name} ${sk.name} dibeli & dipakai`); } catch (e) { play('fail'); this.say(e.message); } }];
+      const sub = st.fx >= 3 ? 'pola naga bergerak, aura bara, tembakan api, efek kill naga' : st.fx >= 2 ? 'bintang berkilau, peluru ungu' : st.fx >= 1 ? 'berkilau' : st.glow ? 'garis menyala' : 'pola kamuflase';
+      this.row(body, `${sk.name}${has ? ' (punya)' : ''}`, `${sub} · kosmetik, kelihatan pemain lain`, [view, btn], skinSwatch(st));
+    }
+    const note = document.createElement('p');
+    note.className = 'note';
+    note.textContent = 'Skin cuma bisa dibeli pakai Berlian. Cuma tampilan: damage & statistik senjata tetap sama.';
+    body.appendChild(note);
+  }
+
+  /** Drop the skin preview renderer (shop closed or another tab). */
+  disposeSkinPreview() {
+    if (this.skinPreview) { this.skinPreview.dispose(); this.skinPreview = null; }
   }
 
   shopCostumes(body) {
@@ -891,8 +945,22 @@ export class Menu {
   }
 
   closeShop() {
+    this.disposeSkinPreview();
     $('shop').classList.add('hidden');
     this.game.setMode('play');
+  }
+}
+
+/** CSS swatch hinting at a skin pattern. */
+function skinSwatch(st) {
+  switch (st.pattern) {
+    case 'camo': return `radial-gradient(circle at 30% 30%, ${st.camo} 0 25%, transparent 26%), radial-gradient(circle at 70% 70%, #6b7a3a 0 22%, transparent 23%), ${st.color}`;
+    case 'carbon': return `repeating-linear-gradient(45deg, #1b1c1f 0 3px, #3a3c42 3px 6px)`;
+    case 'crystal': return `linear-gradient(135deg, #e8fbff, ${st.color} 45%, #5aa6e0)`;
+    case 'gold': return `linear-gradient(135deg, #fff1a8, ${st.color} 50%, #8a6210)`;
+    case 'galaxy': return `radial-gradient(circle at 30% 40%, #fff 0 1px, transparent 2px), radial-gradient(circle at 70% 60%, #d6c2ff 0 1px, transparent 2px), linear-gradient(135deg, #3b1d8f, ${st.color})`;
+    case 'dragon': return `radial-gradient(circle at 50% 60%, ${st.glow} 0 20%, transparent 45%), repeating-radial-gradient(circle at 50% 0, #a3160f 0 3px, #4a0606 3px 6px)`;
+    default: return st.glow ? `linear-gradient(90deg, ${st.color} 60%, ${st.glow})` : st.color;
   }
 }
 

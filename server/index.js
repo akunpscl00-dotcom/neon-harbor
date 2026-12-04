@@ -653,6 +653,7 @@ async function api(req, res, url) {
   if (route === 'POST /api/buy') {
     // TOKO: every price comes from catalog.js; the item decides the currency (Koin or Berlian), never the phone.
     // Koin is the in-game money the phone earns, so its current balance is taken from the request first.
+    if (findSkin(body.itemId)) { send(res, 400, { error: 'skin senjata hanya bisa dibeli pakai Berlian (tab Berlian > Skin Senjata)' }); return; }
     const house = findHouse(body.itemId);
     const item = house ? null : findPremium(body.itemId);
     if (!house && !item) { send(res, 400, { error: 'barang tidak ada' }); return; }
@@ -775,6 +776,8 @@ async function api(req, res, url) {
   if (route === 'POST /api/skin/buy') {
     const sk = findSkin(body.id);
     if (!sk) { send(res, 400, { error: 'skin tidak ada' }); return; }
+    // skins are Berlian ONLY (Bos, 4 Des): any other currency is refused, never charged in Koin
+    if (body.currency !== undefined && body.currency !== 'berlian') { send(res, 400, { error: 'skin senjata hanya bisa dibeli pakai Berlian' }); return; }
     p.skins = p.skins || [];
     if (ownsAll(p) || p.skins.includes(sk.id)) { send(res, 409, { error: 'skin ini sudah punyamu' }); return; }
     if (p.berlian < sk.berlian) { send(res, 402, { error: 'Berlian kurang' }); return; }

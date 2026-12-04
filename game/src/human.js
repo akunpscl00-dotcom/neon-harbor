@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { WEAPONS } from './config.js';
 import { lookOf } from './appearance.js';
+import { buildWeapon, emitAura } from './weaponmodels.js';
 
 const geo = {
   torso: new THREE.BoxGeometry(0.56, 0.66, 0.3),
@@ -80,6 +81,74 @@ export const LOOKS = {
   thug: { shirt: '#2ec4b6', pants: '#222222', skin: null, hair: null, cap: '#0b6e4f' },
 };
 
+
+// ---- weapon handling (v1.4.1): poses in the rig space (origin between the shoulders at y 1.42)
+const lerp = (a, b, t) => a + (b - a) * t;
+const DOWN = new THREE.Vector3(0, -1, 0);
+const tmpA = new THREE.Vector3();
+const tmpB = new THREE.Vector3();
+const tmpC = new THREE.Vector3();
+const tmpD = new THREE.Vector3();
+// the city's people are chunky low-poly boxes: real-size guns looked like toys in their hands
+const WEAPON_SCALE = 1.35;
+const POSES = {
+  pistol: { aim: [0.06, 0.1, 0.5], idle: [0.34, -0.36, 0.16], idleRot: [1.1, 0], kick: 1, reloadRoll: 0.35 },
+  rifle: { aim: [0.13, 0.07, 0.26], idle: [0.1, -0.15, 0.3], idleRot: [0.5, -0.45], kick: 0.6, reloadRoll: 0.6 },
+  tube: { aim: [0.28, 0.0, 0.18], idle: [0.3, 0.02, 0.1], idleRot: [-0.35, 0], kick: 0.8, reloadRoll: 0.15 },
+};
+const smooth = (t) => { const c = Math.max(0, Math.min(1, t)); return c * c * (3 - 2 * c); };
+const seg = (k, a, b) => smooth((k - a) / (b - a));
+
+/** Is the magazine (shell, rocket, grenade) drawn at reload progress k? */
+function reloadMagVisible(type, k) {
+  if (type === 'mag') return k < 0.3 || k > 0.45;
+  if (type === 'rocket') return k > 0.3;
+  if (type === 'grenade') return k > 0.5;
+  return true;
+}
+
+/**
+ * Reload choreography: moves the magazine (and slide) of model m for progress k and returns the left
+ * hand target in weapon space. mag: old one drops, a fresh one comes from the belt, then the charging
+ * handle / slide. shell: four shells pushed into the tube, then the pump. rocket: from the belt into the tube.
+ */
+function reloadHand(def, m, k, left) {
+  const w = def.well;
+  const belt = tmpB.set(w[0] - 0.12, w[1] - 0.3, w[2] - 0.12);
+  const out = tmpD;
+  if (def.reload === 'mag') {
+    if (k < 0.12) out.lerpVectors(left, tmpC.set(w[0], w[1] - 0.03, w[2]), seg(k, 0, 0.12));
+    else if (k < 0.3) { out.set(w[0], w[1] - 0.06, w[2]); const f = (k - 0.12) / 0.18; m.mag.position.y = -f * f * 0.6; }
+    else if (k < 0.45) out.lerpVectors(tmpC.set(w[0], w[1] - 0.06, w[2]), belt, seg(k, 0.3, 0.45));
+    else if (k < 0.7) { const s = seg(k, 0.45, 0.7); m.mag.position.set((belt.x - w[0]) * (1 - s), (belt.y - w[1]) * (1 - s), (belt.z - w[2]) * (1 - s)); out.set(w[0] + m.mag.position.x, w[1] - 0.03 + m.mag.position.y, w[2] + m.mag.position.z); }
+    else if (k < 0.88) {
+      const e = def.eject || def.left;
+      out.lerpVectors(tmpC.set(w[0], w[1] - 0.03, w[2]), tmpB.set(e[0] + 0.03, e[1], e[2] - 0.04), seg(k, 0.7, 0.8));
+      const pull = Math.sin(Math.PI * seg(k, 0.78, 0.88));
+      m.slide.position.z = -0.05 * pull;
+      out.z -= 0.05 * pull;
+    } else out.lerpVectors(tmpC.set(def.eject ? def.eject[0] + 0.03 : left.x, def.eject ? def.eject[1] : left.y, def.eject ? def.eject[2] - 0.04 : left.z), left, seg(k, 0.88, 1));
+  } else if (def.reload === 'shell') {
+    if (k < 0.85) {
+      const c = ((k - 0.05) / 0.8 * 4) % 1;
+      const s = k < 0.05 ? 0 : c < 0.55 ? seg(c, 0, 0.55) : 1;
+      m.mag.position.set((belt.x - w[0]) * (1 - s), (belt.y - w[1]) * (1 - s), (belt.z - w[2]) * (1 - s));
+      m.mag.visible = c < 0.75;
+      out.set(w[0] + m.mag.position.x, w[1] - 0.03 + m.mag.position.y, w[2] + m.mag.position.z);
+    } else {
+      m.mag.visible = false;
+      const pull = Math.sin(Math.PI * seg(k, 0.88, 1));
+      m.slide.position.z = -0.09 * pull;
+      out.set(left.x, left.y, left.z - 0.09 * pull);
+    }
+  } else if (def.reload === 'rocket') {
+    if (k < 0.3) out.lerpVectors(left, belt, seg(k, 0, 0.3));
+    else if (k < 0.75) { const s = seg(k, 0.3, 0.75); m.mag.position.set((belt.x - w[0]) * (1 - s), (belt.y - w[1]) * (1 - s) - 0.0, (belt.z - w[2] + 0.25) * (1 - s)); out.set(w[0] + m.mag.position.x, w[1] - 0.05 + m.mag.position.y, w[2] - 0.08 + m.mag.position.z); }
+    else out.lerpVectors(tmpC.set(w[0], w[1] - 0.05, w[2] - 0.08), left, seg(k, 0.75, 1));
+  } else out.copy(left);
+  return left.copy(out);
+}
+
 export class Human {
   constructor(scene, kind, x, z, rng = Math.random) {
     this.scene = scene;
@@ -138,30 +207,199 @@ export class Human {
   }
 
   /**
-   * Show the weapon in the hand. weaponId picks its shape (WEAPONS[id].gun = width/height/length), skin
-   * (an entry of WEAPON_SKINS or null) its colours: everyone in the room sees the same skin.
+   * Show the weapon in the hand. weaponId picks the model (weaponmodels.js), skin (an entry of WEAPON_SKINS
+   * or null) its look: everyone in the room sees the same skin. Cheap when nothing changed (called every
+   * frame for other players). Pukulan shows gloves only with a skin; Pisau and Granat are held in the hand,
+   * rifles, shotgun, sniper and Basoka with both arms.
    */
   setArmed(armed, weaponId = null, skin = null) {
-    const w = WEAPONS[weaponId];
-    // a knife is held even though it's melee
-    const show = !!armed || !!(w && w.gun && w.melee);
+    const id = weaponId || (armed ? 'pistol' : null);
     this.armed = !!armed;
-    this.gun.visible = show;
-    const [sx, sy, sz] = (w && w.gun) || [1, 1, 1];
-    this.gun.scale.set(sx, sy, sz);
-    const key = `${weaponId}|${skin ? skin.id : ''}`;
+    this.gun.visible = false; // the old box gun is replaced by real models
+    const key = `${id}|${skin ? skin.id : ''}|${armed ? 1 : 0}`;
     if (key === this.gunKey) return;
     this.gunKey = key;
-    for (const m of this.gunParts || []) this.gun.remove(m);
-    this.gunParts = [];
-    this.gun.material = mat(skin ? skin.color : weaponId === 'knife' ? '#c9ced6' : weaponId === 'grenade' ? '#3d4a2a' : '#1b1b1b');
-    if (skin && (skin.glow || skin.camo)) {
-      // a glowing (or camo) stripe along the gun
-      const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.03, 0.36), skin.glow ? glow(skin.glow) : mat(skin.camo));
-      stripe.position.set(0, -0.6 + 0.07, 0.16);
-      this.gun.add(stripe);
-      this.gunParts.push(stripe);
+    this.dropWeaponModel();
+    this.weaponId = id;
+    this.skin = skin && skin.weapon === id ? skin : null;
+    if (!id) return;
+    if (id === 'fists') {
+      if (!this.skin) return;
+      this.gloves = [buildWeapon('glove', this.skin), buildWeapon('glove', this.skin)];
+      this.armL.add(this.gloves[0].group);
+      this.armR.add(this.gloves[1].group);
+      return;
     }
+    const m = buildWeapon(id, this.skin);
+    this.wModel = m;
+    if (m.def.hands === 'hand') {
+      this.wHand = this.wHand || new THREE.Group();
+      this.wHand.position.set(0, -0.6, 0.03);
+      this.wHand.rotation.set(0, 0, 0);
+      this.wHand.scale.setScalar(WEAPON_SCALE);
+      this.armR.add(this.wHand);
+      this.wHand.add(m.group);
+    } else {
+      if (!this.wRig) { this.wRig = new THREE.Group(); this.wHold = new THREE.Group(); this.wHold.scale.setScalar(WEAPON_SCALE); this.wRig.add(this.wHold); this.wRig.position.set(0, 1.42, 0); }
+      this.group.add(this.wRig);
+      this.wHold.add(m.group);
+      this.poseBlend = this.aiming ? 1 : 0;
+    }
+    this.wKick = 0;
+    this.wCycle = 1;
+    this.wSpent = false;
+    this.reloadK = null;
+  }
+
+  dropWeaponModel() {
+    if (this.wModel) { this.wModel.group.parent && this.wModel.group.parent.remove(this.wModel.group); this.wModel = null; }
+    if (this.wRig && this.wRig.parent) this.wRig.parent.remove(this.wRig);
+    if (this.wHand && this.wHand.parent) this.wHand.parent.remove(this.wHand);
+    for (const gl of this.gloves || []) gl.group.parent && gl.group.parent.remove(gl.group);
+    this.gloves = null;
+    for (const arm of [this.armL, this.armR]) { arm.scale.y = 1; arm.rotation.y = 0; }
+  }
+
+  /** A shot (or throw / swing) for the animation: recoil kick, slide, pump or bolt, spent rocket. */
+  fireAnim() {
+    this.wKick = 1;
+    this.wCycle = 0;
+    const m = this.wModel;
+    if (m && (m.def.reload === 'rocket' || m.def.reload === 'grenade')) this.wSpent = true;
+    if (m && m.def.hands === 'hand') this.attackT = 1;
+  }
+
+  /** Melee swing (fists / knife) or grenade throw arm motion. */
+  attack() { this.attackT = 1; }
+
+  /** Reload progress 0..1 (null = not reloading); done = the magazine / rocket / grenade is back. */
+  setReload(k) {
+    if (k === null && this.reloadK !== null) this.wSpent = false;
+    this.reloadK = k;
+  }
+
+  /** Arms and weapon for this frame (after the walk cycle). */
+  poseWeapon(dt) {
+    this.attackT = Math.max(0, (this.attackT || 0) - dt * 3.2);
+    const m = this.wModel;
+    if (!m) {
+      if (this.attackT > 0 && this.weaponId === 'fists') this.armR.rotation.x = -Math.PI / 2 * Math.sin(Math.PI * this.attackT);
+      return;
+    }
+    const def = m.def;
+    this.wKick *= Math.exp(-dt * 14);
+    const rate = (WEAPONS[this.weaponId] && WEAPONS[this.weaponId].rate) || 0.3;
+    this.wCycle = Math.min(1, this.wCycle + dt / Math.max(0.2, rate));
+    const k = this.reloadK;
+    m.mag.visible = !this.wSpent || (k !== null && reloadMagVisible(def.reload, k));
+    m.mag.position.set(0, 0, 0);
+    m.slide.position.set(0, 0, 0);
+    m.slide.rotation.set(0, 0, 0);
+    if (def.hands === 'hand') { this.poseHand(def, k); this.weaponAura(dt); return; }
+    // ---- two-handed / pistol: the rig follows the aim, both arms reach their grips
+    const aimWant = this.aiming || k !== null ? 1 : 0;
+    this.poseBlend += (aimWant - this.poseBlend) * Math.min(1, dt * 12);
+    const P = POSES[def.hands];
+    const b = this.poseBlend;
+    const h = this.wHold;
+    h.position.set(lerp(P.idle[0], P.aim[0], b), lerp(P.idle[1], P.aim[1], b), lerp(P.idle[2], P.aim[2], b));
+    h.rotation.set(lerp(P.idleRot[0], 0, b), lerp(P.idleRot[1], 0, b), 0);
+    this.wRig.rotation.x = -(this.aimPitch || 0) * b;
+    // recoil kick
+    const ks = P.kick;
+    h.position.z -= 0.06 * this.wKick * ks;
+    h.rotation.x -= 0.16 * this.wKick * ks;
+    // reload body motion
+    let left = tmpA.set(def.left[0], def.left[1], def.left[2]);
+    if (k !== null) {
+      const env = Math.min(1, k * 6, (1 - k) * 6);
+      h.rotation.z += P.reloadRoll * env;
+      h.rotation.x += 0.3 * env;
+      h.position.y -= 0.06 * env;
+      left = reloadHand(def, m, k, left);
+      if (m.sweep) { m.sweep.visible = true; const z = lerp(-def.length * 0.35, def.length * 0.65, k); m.sweep.position.set(def.muzzle[0], def.muzzle[1], z); m.sweep.scale.setScalar(def.hands === 'tube' ? 0.075 : 0.05); }
+    } else if (m.sweep) m.sweep.visible = false;
+    // slide / pump / bolt after a shot
+    if (this.weaponId === 'pistol') m.slide.position.z = -0.035 * this.wKick;
+    else if (this.weaponId === 'shotgun' && k === null && this.wCycle < 0.8) { const c = (this.wCycle - 0.2) / 0.5; if (c > 0 && c < 1) m.slide.position.z = -0.09 * Math.sin(Math.PI * c); left = tmpA.set(def.left[0], def.left[1], def.left[2] + m.slide.position.z); }
+    else if (this.weaponId === 'sniper' && k === null && this.wCycle < 0.85) { const c = (this.wCycle - 0.2) / 0.6; if (c > 0 && c < 1) { const s = Math.sin(Math.PI * c); m.slide.position.z = -0.07 * s; m.slide.rotation.z = 0.9 * Math.min(1, s * 2); left = tmpA.set(0.07, 0.055, -0.03 + m.slide.position.z); } }
+    h.updateMatrix();
+    this.wRig.updateMatrix();
+    // right hand on the grip
+    this.reach(this.armR, tmpB.set(0, -0.01, 0));
+    // left hand: support grip when aiming (or always for rifles / tube), else it swings
+    if (def.hands !== 'pistol' || b > 0.5 || k !== null) this.reach(this.armL, left);
+    else { this.armL.scale.y = 1; this.armL.rotation.y = 0; }
+    this.weaponAura(dt);
+  }
+
+  /** Point an arm at a point given in weapon space (stretching it a little so the hand lands there). */
+  reach(arm, local) {
+    tmpC.copy(local).applyMatrix4(this.wHold.matrix).applyMatrix4(this.wRig.matrix);
+    tmpC.sub(arm.position);
+    const len = tmpC.length() || 1;
+    tmpC.multiplyScalar(1 / len);
+    arm.quaternion.setFromUnitVectors(DOWN, tmpC);
+    arm.scale.y = Math.max(0.5, Math.min(1.3, len / 0.6));
+  }
+
+  /** Knife and grenade: held in the right hand. */
+  poseHand(def, k) {
+    const a = this.attackT || 0;
+    this.armR.scale.y = 1;
+    if (this.weaponId === 'grenade') {
+      if (a > 0) { const t = 1 - a; this.armR.rotation.x = lerp(-2.7, -0.5, Math.min(1, t * 2)); this.wHand.rotation.x = 0; }
+      else if (this.aiming && k === null) { this.armR.rotation.x = -2.7; this.armR.rotation.z = 0.15; }
+      else if (k !== null) { this.armR.rotation.x = -0.6; }
+    } else if (a > 0) {
+      // knife stab: arm thrusts forward, blade stays pointing ahead
+      const s = Math.sin(Math.PI * (1 - a));
+      this.armR.rotation.x = -1.45 * s;
+      this.wHand.rotation.x = 1.45 * s;
+    } else this.wHand.rotation.x = 0;
+  }
+
+  /** Embers / star shimmer around a Naga or Galaksi weapon (Pengaturan: Efek senjata Tinggi only). */
+  weaponAura(dt) {
+    const m = this.wModel;
+    if (!m || !this.skin || this.skin.fx < 2 || !this.group.visible) return;
+    this.auraT = (this.auraT || 0) - dt;
+    if (this.auraT > 0) return;
+    this.auraT = this.skin.fx >= 3 ? 0.045 : 0.14;
+    const len = m.def.length;
+    tmpC.set((Math.random() - 0.5) * 0.06, 0.05 + Math.random() * 0.05, -len * 0.3 + Math.random() * len).applyMatrix4(m.group.matrixWorld);
+    emitAura(tmpC.x, tmpC.y, tmpC.z, this.skin.fx);
+  }
+
+  /** World position of the muzzle (falls back to the right hand). */
+  muzzleWorld(out) {
+    this.group.updateMatrixWorld(true);
+    const m = this.wModel;
+    if (!m) return this.armR.localToWorld(out.set(0, -0.65, 0));
+    return m.group.localToWorld(out.set(m.def.muzzle[0], m.def.muzzle[1], m.def.muzzle[2]));
+  }
+
+  /** Shell ejection port in world space and a direction to throw the casing (right and up). */
+  ejectWorld(out, dirOut) {
+    const m = this.wModel;
+    if (!m || !m.def.eject) return false;
+    m.group.localToWorld(out.set(m.def.eject[0], m.def.eject[1], m.def.eject[2]));
+    m.group.localToWorld(dirOut.set(m.def.eject[0] + 1, m.def.eject[1] + 0.8, m.def.eject[2] - 0.3)).sub(out).normalize();
+    return true;
+  }
+
+  /** Distance along a ray to this person's head, or -1. */
+  headHit(o, d) {
+    if (!this.alive) return -1;
+    const cx = this.x - o.x;
+    const cy = this.y + 1.8 - o.y;
+    const cz = this.z - o.z;
+    const t = cx * d.x + cy * d.y + cz * d.z;
+    if (t < 0) return -1;
+    const px = cx - d.x * t;
+    const py = cy - d.y * t;
+    const pz = cz - d.z * t;
+    return px * px + py * py + pz * pz < 0.21 * 0.21 ? t : -1;
   }
 
   /**
@@ -295,6 +533,7 @@ export class Human {
       this.armL.rotation.z = 0;
     }
     this.torso.position.y = 1.28 + Math.abs(Math.sin(this.phase)) * 0.04 * amount;
+    this.poseWeapon(dt);
   }
 
   sync() {

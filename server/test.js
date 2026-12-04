@@ -161,7 +161,14 @@ async function testMidtrans() {
     ok(b.status === 200 && b.j.profile.permanent.includes('car_marlin') && b.j.profile.cash === 0, 'car: Marlin Sedan 6.000 Koin, owned');
     b = await call(base, 'POST', '/api/buy', { itemId: 'paket_senjata' }, tok);
     ok(b.status === 400, 'old Paket Senjata Lengkap is gone from the shop');
-    b = await call(base, 'POST', '/api/skin/buy', { id: 'pistol_neon' }, tok);
+    // skins: Berlian ONLY (Koin refused on both routes, nothing charged)
+    b = await call(base, 'POST', '/api/skin/buy', { id: 'pistol_neon', currency: 'koin', cash: 99999 }, tok);
+    ok(b.status === 400 && /Berlian/.test(b.j.error), 'skin with currency Koin is refused');
+    b = await call(base, 'POST', '/api/buy', { itemId: 'pistol_neon', currency: 'koin', cash: 99999 }, tok);
+    ok(b.status === 400 && /Berlian/.test(b.j.error), 'skin through the normal shop route (Koin) is refused');
+    b = await call(base, 'GET', '/api/me', null, tok);
+    ok(b.j.profile.berlian === 58 && !b.j.profile.skins.includes('pistol_neon'), 'refused skin buys charged nothing');
+    b = await call(base, 'POST', '/api/skin/buy', { id: 'pistol_neon', currency: 'berlian' }, tok);
     ok(b.status === 200 && b.j.profile.berlian === 8 && b.j.profile.skins.includes('pistol_neon') && b.j.profile.skinOn.pistol === 'pistol_neon', 'weapon skin Pistol Neon 50 Berlian, worn');
     b = await call(base, 'POST', '/api/skin/buy', { id: 'ak47_naga' }, tok);
     ok(b.status === 402, 'skin: not enough Berlian');
@@ -594,6 +601,12 @@ async function testEvents() {
   ok(cat.HOUSES.every((h) => h.cash > 0 && h.berlian === undefined) && cat.PREMIUM_ITEMS.filter((i) => i.cat === 'mobil' || i.cat === 'makanan').every((i) => i.koin != null), 'houses, cars and food: Koin only');
   ok(!cat.findPremium('paket_senjata'), 'Paket Senjata Lengkap removed');
   ok(cat.WEAPON_SKINS.every((x) => x.berlian >= 50 && x.berlian <= 300) && cat.WEAPON_SKINS.length >= 21, `weapon skins 50-300 Berlian (${cat.WEAPON_SKINS.length})`);
+  ok(WEAPON_ORDER.every((w) => cat.WEAPON_SKINS.filter((x) => x.weapon === w).length === cat.SKIN_STYLES.length) && cat.SKIN_STYLES.length >= 7, `every weapon (Pukulan .. Basoka, Granat too) has all ${cat.SKIN_STYLES.length} skin styles`);
+  ok(cat.WEAPON_SKINS.every((x) => x.koin === undefined && x.berlian > 0), 'skins have a Berlian price only (no Koin price)');
+  ok(cat.SKIN_STYLES.every((st) => st.berlian <= cat.SKIN_STYLES.find((x) => x.key === 'naga').berlian) && cat.SKIN_STYLES.find((x) => x.key === 'naga').fx === 3, 'Naga is the top skin (300, full effects)');
+  const cfg = await import('../game/src/config.js');
+  ok(WEAPON_ORDER.filter((w) => !WEAPONS[w].melee).every((w) => WEAPONS[w].mag >= 1 && WEAPONS[w].reload > 0) && cfg.maxHit('shotgun') === 24 * 8 * 1.25 && cfg.maxHit('sniper') === 600 && cfg.falloffAt('pistol', 10) === 1 && cfg.falloffAt('pistol', 200) === 0.6, 'mags, reloads, falloff and per-weapon hit caps');
+  ok(!Object.values(WEAPONS).some((w) => Object.keys(w).some((k) => /skin/i.test(k))), 'no weapon stat depends on a skin (cosmetic only)');
   const order = ['fists', 'knife', 'pistol', 'uzi', 'ak47', 'shotgun', 'grenade', 'bazooka'];
   ok(WEAPON_ORDER.join() === 'fists,knife,pistol,uzi,ak47,shotgun,sniper,grenade,bazooka' && order.every((id, i) => i === 0 || power(id) > power(order[i - 1])) && power('sniper') > power('ak47') && power('sniper') < power('grenade') && WEAPONS.sniper.tier === WEAPONS.shotgun.tier && WEAPONS.sniper.scope, `weapons weak -> strong: ${order.map((id) => `${id}=${Math.round(power(id))}`).join(' ')} sniper=${Math.round(power('sniper'))}`);
   // H-5 announcements

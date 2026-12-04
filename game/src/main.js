@@ -9,6 +9,7 @@ import { Traffic } from './traffic.js';
 import { Pedestrians, vehicleStrikes } from './peds.js';
 import { Police } from './police.js';
 import { Combat } from './combat.js';
+import { weaponFx } from './weaponmodels.js';
 import { Player } from './player.js';
 import { Missions } from './missions.js';
 import { Places, PLACES, LANDMARKS } from './places.js';
@@ -75,6 +76,7 @@ class Game {
     if (settings) {
       Object.assign(volume, { master: settings.master, music: settings.music, sfx: settings.sfx });
       this.rig.sensitivity = settings.sensitivity ?? this.rig.sensitivity;
+      weaponFx.high = settings.fx !== 'low';
     }
     initInput(this.canvas);
     this.touch = new TouchControls(this);

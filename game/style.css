@@ -52,9 +52,32 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #1a1026; fon
 #hud-prompt { position: absolute; left: 50%; top: 62%; transform: translateX(-50%); font-size: 17px; background: var(--shade); padding: 6px 14px; border-radius: 4px; }
 #hud-prompt:empty { display: none; }
 #hud-prompt kbd { background: var(--ink); color: #222; padding: 0 6px; border-radius: 3px; font-weight: 700; }
-#hud-crosshair { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; border: 2px solid #fffc; border-radius: 50%; box-shadow: 0 0 3px #000; }
-#hud-crosshair::after { content: ""; position: absolute; left: 8px; top: 8px; width: 2px; height: 2px; background: #fff; }
-#hud-crosshair.hit { border-color: var(--coral); }
+/* crosshair: four ticks that spread apart with the weapon's spread (v1.4.1) */
+#hud-crosshair { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; --gap: 11px; pointer-events: none; }
+#hud-crosshair::after { content: ""; position: absolute; left: 50%; top: 50%; width: 3px; height: 3px; margin: -1.5px 0 0 -1.5px; background: #fff; border-radius: 50%; box-shadow: 0 0 2px #000; }
+#hud-crosshair i { position: absolute; left: 50%; top: 50%; background: #fffd; box-shadow: 0 0 2px #000; }
+#hud-crosshair i.t, #hud-crosshair i.b { width: 2px; height: 8px; margin-left: -1px; }
+#hud-crosshair i.l, #hud-crosshair i.r { width: 8px; height: 2px; margin-top: -1px; }
+#hud-crosshair i.t { transform: translateY(calc(-1 * var(--gap) - 8px)); }
+#hud-crosshair i.b { transform: translateY(var(--gap)); }
+#hud-crosshair i.l { transform: translateX(calc(-1 * var(--gap) - 8px)); }
+#hud-crosshair i.r { transform: translateX(var(--gap)); }
+#hud-crosshair.hit i { background: var(--coral); }
+#hud-crosshair.head i { background: #ffd23f; }
+#hud-crosshair.head::after { background: #ffd23f; }
+#hud-mag { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; margin-top: 3px; }
+#hud-mag-pips { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; max-width: 170px; }
+#hud-mag-pips b { width: 4px; height: 11px; border-radius: 1px; background: #ffd166; box-shadow: 0 0 2px #000a; }
+#hud-mag-pips b.off { background: #ffffff30; }
+#hud-mag-pips.small b { width: 3px; height: 8px; }
+#hud-reload { position: relative; width: 140px; height: 14px; border-radius: 7px; background: #0008; border: 1px solid #fff4; overflow: hidden; }
+#hud-reload-fill { position: absolute; inset: 0; width: 0; background: linear-gradient(90deg, #ffd166, #ff9f1c); }
+#hud-reload span { position: absolute; inset: 0; font-size: 10px; line-height: 14px; text-align: center; color: #fff; text-shadow: 0 0 2px #000; font-weight: 700; letter-spacing: 0.04em; }
+#hud-scope { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(circle at 50% 50%, transparent 0 36vmin, #000 37vmin); }
+#hud-scope .ring { position: absolute; left: 50%; top: 50%; width: 74vmin; height: 74vmin; margin: -37vmin 0 0 -37vmin; border-radius: 50%; box-shadow: inset 0 0 6vmin #000c; border: 3px solid #111; }
+#hud-scope .lh { position: absolute; left: calc(50% - 37vmin); width: 74vmin; top: 50%; height: 1px; background: #000c; }
+#hud-scope .lv { position: absolute; top: calc(50% - 37vmin); height: 74vmin; left: 50%; width: 1px; background: #000c; }
+#hud-scope .dot { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: 50%; background: #e63946; }
 #hud-damage { position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 55%, rgba(200, 0, 30, 0.75)); opacity: 0; transition: opacity 0.25s; }
 #hud-big { position: absolute; left: 0; right: 0; top: 36%; text-align: center; font-size: 72px; font-weight: 900; letter-spacing: 8px; font-style: italic; color: var(--gold); text-shadow: 0 0 24px var(--coral), 0 4px 0 #3b0a2a; opacity: 0; transition: opacity 0.4s; }
 #hud-big.show { opacity: 1; }
@@ -402,3 +425,9 @@ html.touch .guide .g-card h3 { font-size: 17px; } html.touch .guide .g-steps { f
 html.touch .guide .g-body { max-height: none; }
 html.touch .guide .g-head h2 { font-size: 20px; } html.touch .guide .g-tabs { margin: 6px 0; } html.touch .guide .g-tabs button { padding: 6px 8px; font-size: 13px; }
 html.touch .guide .g-foot { margin-top: 6px; }
+/* Skin Senjata preview (v1.4.1) */
+.skin-preview-box { display: flex; flex-direction: column; align-items: center; margin: 8px 0; padding: 6px; border-radius: 10px; background: radial-gradient(ellipse at 50% 60%, #3a2350, #120a1e); border: 1px solid #fff2; }
+.skin-preview-box small { color: #fffc; font-size: 12px; margin-top: 2px; }
+.skin-preview { display: block; max-width: 100%; }
+.shop-tabs.skin-weapons { flex-wrap: wrap; }
+.shop-tabs.skin-weapons button { padding: 4px 8px; font-size: 12px; }

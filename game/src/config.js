@@ -67,19 +67,33 @@ export const TRAFFIC_MODELS = ['vela', 'marlin', 'marlin', 'tidewater', 'dune', 
  * Weapons, weakest -> strongest (Bos, 4 Des 2026). `tier` follows that order; shotgun and sniper share
  * tier 6 with different roles (shotgun close, sniper far with a scope). power() in tests checks the order.
  *   1 Pukulan  2 Pisau  3 Pistol  4 Uzi  5 AK47  6 Shotgun / Sniper  7 Granat  8 Basoka
- * blast = area damage radius (grenade explodes where it lands, the rocket where it hits).
- * gun = how the weapon looks in the hand: [width, height, length] scale of the gun box.
+ * Realistic handling (v1.4.0, Bos 4 Des 19:27):
+ *   damage   per bullet (pellet for the shotgun) at full strength; head = headshot multiplier
+ *   rate     seconds between shots;  mag = rounds per magazine;  reload = seconds for a full reload
+ *   range    max distance;  falloff = [full-damage distance, distance where it bottoms out, min multiplier]
+ *   spread   base cone (radians), bloom = added per shot while firing, spreadMax = cap, recoil = camera kick
+ *   blast    area radius (grenade where its fuse runs out, rocket where it hits); fuse/speed for projectiles
+ * Skins are cosmetic only: nothing here depends on a skin (no pay-to-win).
  */
 export const WEAPONS = {
   fists: { name: 'Pukulan', tier: 1, damage: 14, rate: 0.45, range: 2.2, melee: true },
-  knife: { name: 'Pisau', tier: 2, damage: 30, rate: 0.42, range: 2.6, melee: true, gun: [0.35, 0.35, 0.8], sound: 'punch' },
-  pistol: { name: 'Pistol', tier: 3, damage: 34, rate: 0.28, range: 90, spread: 0.012, mag: 12, sound: 'pistol', gun: [1, 1, 1] },
-  uzi: { name: 'Uzi', tier: 4, damage: 17, rate: 0.065, range: 60, spread: 0.045, mag: 32, sound: 'uzi', gun: [1.1, 1.2, 0.8] },
-  ak47: { name: 'AK47', tier: 5, damage: 31, rate: 0.1, range: 120, spread: 0.016, mag: 30, sound: 'rifle', gun: [1.1, 1.2, 1.8] },
-  shotgun: { name: 'Shotgun', tier: 6, damage: 24, pellets: 8, rate: 0.6, range: 32, spread: 0.08, mag: 6, sound: 'shotgun', gun: [1.3, 1.3, 1.6] },
-  sniper: { name: 'Sniper', tier: 6, damage: 300, rate: 0.95, range: 320, spread: 0.0015, mag: 5, sound: 'rifle', scope: true, gun: [0.9, 1, 2.4] },
-  grenade: { name: 'Granat', tier: 7, damage: 220, rate: 1.0, range: 22, blast: 7, mag: 1, throw: true, sound: 'click', gun: [1.4, 1.4, 0.3] },
-  bazooka: { name: 'Basoka', tier: 8, damage: 420, rate: 1.6, range: 160, spread: 0.004, blast: 9, mag: 1, sound: 'shotgun', gun: [2.2, 2.2, 2.4] },
+  knife: { name: 'Pisau', tier: 2, damage: 30, rate: 0.42, range: 2.6, melee: true, sound: 'punch' },
+  pistol: { name: 'Pistol', tier: 3, damage: 34, rate: 0.25, range: 90, falloff: [25, 70, 0.6], head: 2, spread: 0.01, bloom: 0.012, spreadMax: 0.05, recoil: 0.022, mag: 12, reload: 1.3, sound: 'pistol', hands: 2 },
+  uzi: { name: 'Uzi', tier: 4, damage: 17, rate: 0.065, range: 60, falloff: [12, 45, 0.5], head: 1.5, spread: 0.028, bloom: 0.006, spreadMax: 0.09, recoil: 0.009, mag: 32, reload: 1.7, sound: 'uzi', auto: true, hands: 2 },
+  ak47: { name: 'AK47', tier: 5, damage: 31, rate: 0.1, range: 120, falloff: [40, 110, 0.65], head: 2, spread: 0.012, bloom: 0.008, spreadMax: 0.07, recoil: 0.016, mag: 30, reload: 2.2, sound: 'rifle', auto: true, rifle: true },
+  shotgun: { name: 'Shotgun', tier: 6, damage: 24, pellets: 8, rate: 0.6, range: 32, falloff: [6, 28, 0.25], head: 1.25, spread: 0.07, bloom: 0, spreadMax: 0.07, recoil: 0.06, mag: 6, reload: 2.6, sound: 'shotgun', rifle: true },
+  sniper: { name: 'Sniper', tier: 6, damage: 300, rate: 0.95, range: 320, falloff: [200, 320, 0.85], head: 2, spread: 0.0015, hipSpread: 0.05, bloom: 0, spreadMax: 0.05, recoil: 0.075, mag: 5, reload: 2.8, sound: 'sniper', scope: true, rifle: true },
+  grenade: { name: 'Granat', tier: 7, damage: 220, rate: 1.0, range: 22, blast: 7, mag: 1, reload: 0.6, throw: true, fuse: 2.2, speed: 15, sound: 'throw' },
+  bazooka: { name: 'Basoka', tier: 8, damage: 420, rate: 1.6, range: 160, spread: 0.004, blast: 9, mag: 1, reload: 3.0, recoil: 0.09, speed: 48, sound: 'rocket', tube: true },
+};
+/** Highest damage one hit message may carry (server anti-cheat): every pellet, headshot included. Same for every skin. */
+export const maxHit = (id) => { const w = WEAPONS[id]; return w ? w.damage * (w.pellets ?? 1) * (w.head ?? 1) : 0; };
+/** Damage multiplier for distance d (metres). */
+export const falloffAt = (id, d) => {
+  const f = WEAPONS[id] && WEAPONS[id].falloff;
+  if (!f || d <= f[0]) return 1;
+  if (d >= f[1]) return f[2];
+  return 1 - ((d - f[0]) / (f[1] - f[0])) * (1 - f[2]);
 };
 export const WEAPON_ORDER = ['fists', 'knife', 'pistol', 'uzi', 'ak47', 'shotgun', 'sniper', 'grenade', 'bazooka'];
 /** Damage per second, plus area weapons count their blast: used to check the weak -> strong order. */
