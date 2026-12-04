@@ -10,6 +10,7 @@ export const BULLETIN = [
       'Tampilanmu kelihatan juga oleh pemain lain di Main Online, dan dipakai juga di mode cerita. Ganti kapan saja gratis lewat "Ubah Karakter" di menu utama atau menu jeda (tab Game). Kalau pakai kostum, kostumnya tampil di atas baju pilihanmu.',
       'Panduan Misi baru: tombol "Panduan" (atau tombol N) menunjukkan langkah berikutnya, tempat tujuan (sinar emas di kota + panah emas di peta kecil) dan hadiah Koin-nya. Muncul otomatis saat masuk game, bisa dimatikan.',
       'Misi Online sekarang urut dari mudah ke sulit: level 1–15 Kerja (pelayan, valet, ojek, taksi, ambulans), 16–35 Pekerjaan Kotor (hajar preman, kabur dari polisi, Rampok Bank di level 20/25/30/35), 36–50 Perang Geng lawan geng saingan NPC. Hadiah makin besar di level yang makin tinggi.',
+      'Catatan: pemain yang sudah di tengah Misi Online tetap di nomor levelnya, tapi isi misinya ikut urutan baru (misalnya level 17 sekarang misi kabur dari polisi).',
       'Pemain baru dapat tutorial singkat 5 langkah: jalan, naik mobil, buka Panduan, mulai kerja pertama, lalu Koin & Toko.',
       'Senjata makin realistis: model baru dipegang dua tangan, magasin + isi ulang kelihatan (tombol R), recoil, peluru nyebar kalau nembak terus, kilatan moncong, selongsong, jejak peluru & bekas tembakan di tembok.',
       'Damage berkurang kalau jauh, headshot lebih sakit, Shotgun 8 butir, Sniper bisa bidik teropong (klik kanan / tombol Bidik), Granat dilempar melengkung & mantul, Basoka nembak roket berasap.',
