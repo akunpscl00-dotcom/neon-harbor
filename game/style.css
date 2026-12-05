@@ -541,3 +541,4 @@ html.touch #title-install { top: 8px; left: 8px; font-size: 13px; padding: 6px 1
 
 .entrance-cogm small { display: block; font-size: 12px; letter-spacing: 6px; color: #d9f6ff; text-shadow: 0 0 6px #8ff8f0; }
 .entrance-plain { background: rgba(20, 20, 28, .72); border: 1px solid #ffffff33; color: #e8e8ee; padding: 4px 12px; border-radius: 6px; font-size: 12px; font-weight: 500; }
+.demo-tag { color: #ffc857; font-weight: 700; }

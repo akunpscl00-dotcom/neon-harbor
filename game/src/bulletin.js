@@ -6,6 +6,8 @@ export const BULLETIN = [
     date: '2026-12-05',
     title: 'Cara Bayar Baru & Perbaikan Co-GM',
     changes: [
+      'Akun Demo untuk main offline: dapat 1.000 Berlian demo (sekali per HP) buat coba Toko Berlian tanpa online: senjata, Skin Senjata, Kostum, Roket Basoka dan Koper Koin. Berlian & barang demo cuma tersimpan di HP ini dan tidak bisa dipakai di Main Online.',
+      'Senjata offline sekarang sama persis dengan online: Pisau & Pistol + peluru pakai Koin, senjata lain dan roket pakai Berlian (demo), model & efek senjata sama. Karakter (Pilih Karakter) dan kostum juga bisa dipakai di mode offline.',
       'Top Up sekarang bisa bayar di Indomaret dan Alfamart: dapat kode bayar, tunjukkan ke kasir, bayar tunai. Berlian masuk otomatis beberapa menit setelah bayar.',
       'Daftar cara bayar tampil di layar Top Up: Scan QRIS (bisa pakai DANA, OVO, LinkAja, m-banking), GoPay, ShopeePay, Transfer Bank (VA), Indomaret, Alfamart.',
       'Pilih cara bayar dulu, total sudah termasuk biaya admin yang ditampilkan: layar Top Up menunjukkan Harga paket + Biaya admin = Total bayar untuk tiap cara bayar. Scan QRIS paling murah. Bonus, promo dan gelar tetap dihitung dari harga paket.',

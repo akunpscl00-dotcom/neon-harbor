@@ -554,7 +554,7 @@ export class Menu {
     const g = this.game;
     const on = g.online;
     const body = $('shop-body');
-    if (!(this.shopTab === 'berlian' && this.berlianSub === 'skin' && on && on.profile)) this.disposeSkinPreview();
+    if (!(this.shopTab === 'berlian' && this.berlianSub === 'skin' && on && (on.profile || on.demoMode))) this.disposeSkinPreview();
     $('shop-title').textContent = { koin: 'Toko Koin', berlian: 'Toko Berlian', makanan: 'Warung Makan', rumah: 'Rumah & Mobil', topup: 'Top Up Berlian', event: 'Event', ...PHASE2_TITLES }[this.shopTab];
     body.innerHTML = '';
     const tabs = document.createElement('div');
@@ -572,7 +572,7 @@ export class Menu {
     wallet.className = 'wallet';
     wallet.innerHTML = on.unlimited
       ? '<span class="koin">&#9679; &#8734; Koin</span> &nbsp; <span class="gem">&#9670; &#8734; Berlian</span> &nbsp; <small>' + (on.gm ? 'GM: belanja gratis' : 'Co-GM: belanja gratis untuk diri sendiri') + '</small>'
-      : `<span class="koin">&#9679; ${Math.floor(g.money).toLocaleString('id-ID')} Koin</span> &nbsp; <span class="gem">&#9670; ${on.berlian.toLocaleString('id-ID')} Berlian</span>`;
+      : `<span class="koin">&#9679; ${Math.floor(g.money).toLocaleString('id-ID')} Koin</span> &nbsp; <span class="gem">&#9670; ${on.berlian.toLocaleString('id-ID')} Berlian</span>${on.demoMode ? ' &nbsp; <small class="demo-tag">Akun Demo (offline) — Berlian demo tidak bisa dipakai online</small>' : ''}`;
     body.appendChild(wallet);
     if (this.shopMsg) {
       const m = document.createElement('p');
@@ -613,6 +613,13 @@ export class Menu {
     body.appendChild(h);
   }
 
+  /** Berlian shop: online account, or the offline Akun Demo when there's no account on this run. */
+  needBerlian(body) {
+    const on = this.game.online;
+    if (on.demoMode) return false;
+    return this.needOnline(body);
+  }
+
   needOnline(body) {
     const on = this.game.online;
     if (on.available && on.profile) return false;
@@ -634,7 +641,7 @@ export class Menu {
     const g = this.game;
     const p = g.player;
     const on = g.online;
-    const prof = on.profile;
+    const prof = on.profile || (on.demoMode ? on.demoAcct.profile : null);
     const owned = item.permanent && ((prof && prof.permanent.includes(item.id)) || (item.weapons && item.weapons.every((w) => p.owned.has(w))) || (item.car && g.cars.has(item.car)));
     const needs = item.needs && !p.owned.has(item.needs) ? WEAPONS[item.needs].name : null;
     return { owned, needs };
@@ -653,9 +660,13 @@ export class Menu {
         await on.buy(item.id, koin ? 'koin' : 'berlian');
         if (koin && !on.shopFree) g.addMoney(-itemPrice(item));
       } else {
-        if (!koin) { this.say('Barang Berlian butuh Main Online'); return; }
-        if (g.money < itemPrice(item)) { play('fail'); this.say('Koin kurang'); return; }
-        g.addMoney(-itemPrice(item));
+        if (!koin) {
+          if (!on.demoMode) { this.say('Barang Berlian butuh Main Online'); return; }
+          await on.demoAcct.buy(item.id); // Akun Demo: local demo Berlian only
+        } else {
+          if (g.money < itemPrice(item)) { play('fail'); this.say('Koin kurang'); return; }
+          g.addMoney(-itemPrice(item));
+        }
       }
     } catch (e) { play('fail'); this.say(e.message); return; }
     g.applyItem(item);
@@ -691,7 +702,7 @@ export class Menu {
   shopBerlian(body) {
     const g = this.game;
     const on = g.online;
-    if (this.needOnline(body)) return;
+    if (this.needBerlian(body)) return;
     const sub = this.berlianSub || 'senjata';
     const tabs = document.createElement('div');
     tabs.className = 'shop-tabs sub';
@@ -714,7 +725,7 @@ export class Menu {
     if (on.berlian < 50) {
       const p = document.createElement('p');
       p.className = 'note';
-      p.textContent = 'Berlian kurang? Buka tab Top Up.';
+      p.textContent = on.demoMode ? 'Berlian demo habis. Top Up Berlian asli cuma ada di Main Online.' : 'Berlian kurang? Buka tab Top Up.';
       body.appendChild(p);
     }
   }
@@ -722,7 +733,7 @@ export class Menu {
   // Skin Senjata (v1.4.1): pick a weapon, see it turn in 3D with the skin, buy with Berlian only, wear / take off.
   shopSkins(body) {
     const g = this.game;
-    const on = g.online;
+    const on = g.online.shopAcct; // online account or offline Akun Demo
     const prof = on.profile;
     const mine = new Set(prof.skins || []);
     const wearing = prof.skinOn || {};
@@ -779,7 +790,7 @@ export class Menu {
 
   shopCostumes(body) {
     const g = this.game;
-    const on = g.online;
+    const on = g.online.shopAcct; // online account or offline Akun Demo
     const prof = on.profile;
     const mine = new Set(prof.costumes || []);
     const wear = async (id) => { try { await on.wearCostume(id); this.say(id ? `Kostum ${findCostume(id).name} dipakai` : 'Kostum dilepas'); } catch (e) { this.say(e.message); } };
@@ -797,7 +808,7 @@ export class Menu {
     }
     const p = document.createElement('p');
     p.className = 'note';
-    p.textContent = 'Kostum permanen dan kelihatan pemain lain saat Main Online.';
+    p.textContent = g.online.demoMode ? 'Akun Demo: kostum ini cuma tersimpan di HP ini untuk main offline. Kostum event cuma dari event Main Online.' : 'Kostum permanen dan kelihatan pemain lain saat Main Online.';
     body.appendChild(p);
   }
 

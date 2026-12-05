@@ -1,6 +1,6 @@
 // Minimal service worker so the game can be installed to the home screen.
 // Network first, so players always get the newest version; cached copy only when offline.
-const CACHE = 'neon-harbor-v24-1-4-2-fixserver';
+const CACHE = 'neon-harbor-v25-1-4-2-demo';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', (e) => {

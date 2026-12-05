@@ -8,6 +8,7 @@ import { findTitle, findSkin, findMod } from './catalog.js';
 import { showEntrance, entranceText } from './entrance.js';
 import { tr } from './i18n.js';
 import { findCostume } from './costumes.js';
+import { DemoAccount } from './demo.js';
 import { decodeAppearance, saveLocalAppearance } from './appearance.js';
 
 const TOKEN_KEY = 'neon-harbor.online.token';
@@ -341,10 +342,17 @@ export class Online {
     this.lastSend = 0;
     this.clockOffset = 0;
     try { this.token = localStorage.getItem(TOKEN_KEY); } catch { /* private mode */ }
+    this.demoAcct = new DemoAccount(game); // Akun Demo offline: local only, never synced
     this.ready = this.probe();
   }
 
-  get berlian() { return this.profile ? this.profile.berlian : 0; }
+  /** Logged in to a reachable server: the real account is used. Otherwise the shop uses the offline Akun Demo. */
+  get live() { return !!(this.available && this.profile); }
+  /** Who the Berlian shop talks to: the server account, or the local demo wallet (offline). */
+  /** No online account on this run (offline / not logged in): the Akun Demo wallet is used. */
+  get demoMode() { return !this.profile; }
+  get shopAcct() { return this.demoMode ? this.demoAcct : this; }
+  get berlian() { return this.profile ? this.profile.berlian : this.demoAcct.berlian; }
 
   async request(method, url, body) {
     const r = await fetch(this.base + url, {
@@ -662,7 +670,10 @@ export class Online {
   }
 
   /** The skin worn on this weapon (catalog WEAPON_SKINS entry) or null. */
-  skinFor(weapon) { const id = this.profile && this.profile.skinOn ? this.profile.skinOn[weapon] : null; return id ? findSkin(id) : null; }
+  skinFor(weapon) {
+    if (!this.profile) return this.demoAcct.skinFor(weapon);
+    const id = this.profile.skinOn ? this.profile.skinOn[weapon] : null; return id ? findSkin(id) : null;
+  }
 
   // ---- events (the server decides everything; the phone only asks)
   wsSend(msg) { if (this.ws && this.connected) this.ws.send(JSON.stringify(msg)); }

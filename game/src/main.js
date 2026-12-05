@@ -285,6 +285,12 @@ class Game {
       for (const id of prof.permanent) { const it = findPremium(id); this.applyItem(it, true); if (it && it.car) this.cars.add(it.car); }
       if (prof.gm === true) this.applyGM();
       this.player.body.setCostume(findCostume(prof.costume));
+    } else if (this.online && this.online.demoAcct) {
+      // Akun Demo (offline): weapons bought with demo Berlian are permanent here too, plus the demo costume/skins
+      const d = this.online.demoAcct.profile;
+      for (const id of d.permanent) this.applyItem(findPremium(id), true);
+      this.player.body.setCostume(findCostume(d.costume));
+      this.player.body.setArmed(this.player.body.armed, this.player.weapon, this.online.skinFor(this.player.weapon));
     }
     this.places.refreshHouses();
   }
